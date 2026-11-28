@@ -12,6 +12,9 @@ async function until(condition, what, timeout = 3000) {
     }
 }
 
+// The text packets a page got, whatever batches they came in (a slow machine can split them)
+const packetsOf = (page) => page.texts.flatMap((m) => (m.packets || []).map((p) => p[1]));
+
 // A page as the relay sees it: what it was sent, and how much it says is waiting
 function fakePage() {
     const page = { readyState: 1, bufferedAmount: 0, texts: [], binaries: [] };
@@ -49,20 +52,20 @@ test('relay: a page that is not a WebSocket gets the hello, the batches, and its
         assert.deepEqual(page.texts[0], { hello: { readOnly: false, senders: {} } });
         await t.send('a:1');
         await t.send(Buffer.from([0x10, 1, 0, 0]));
-        await until(() => page.binaries.length == 1 && page.texts.length == 2, 'the batch');
-        const batch = page.texts[1];
-        assert.deepEqual(batch.packets.map(p => p[1]), ['a:1']);
-        assert.deepEqual(batch.binary, [0]);
-        assert.deepEqual(Object.values(batch.senders), [`127.0.0.1:${t.devicePort}`]);
+        await until(() => page.binaries.length == 1 && packetsOf(page).length == 1, 'the packets');
+        assert.deepEqual(packetsOf(page), ['a:1']);
+        assert.deepEqual(page.texts.flatMap((m) => m.binary || []), [0]);
+        assert.deepEqual(page.texts.flatMap((m) => Object.values(m.senders || {})), [`127.0.0.1:${t.devicePort}`]);
         t.relay.receive(page, JSON.stringify({ write: 'kp:1', to: 0 }));
         t.relay.receive(page, JSON.stringify({ cmd: 'raw' }));
         await until(() => t.received.length == 2, 'the commands');
         assert.deepEqual(t.received.sort(), ['kp:1', 'raw']);
         // Removed: nothing more for it
         t.relay.removePage(page);
+        const before = page.texts.length;
         await t.send('a:2');
         await sleep(40);
-        assert.equal(page.texts.length, 2);
+        assert.equal(page.texts.length, before);
     } finally { await t.stop(); }
 });
 
@@ -75,21 +78,22 @@ test('relay: a page that says too much is waiting loses packets, and is told how
         page.bufferedAmount = 5000;
         await t.send('a:1');
         await t.send('a:2');
-        await until(() => other.texts.length == 2, 'the other page');
+        await until(() => packetsOf(other).length == 2, 'the other page');
         await sleep(30);
         assert.equal(page.texts.length, 1, 'only the hello');
         assert.ok(t.printed.some(line => /too slow/.test(line)));
         page.bufferedAmount = 0;
         await t.send('a:3');
-        await until(() => page.texts.length == 2, 'data again');
-        assert.equal(page.texts[1].dropped, 2);
-        assert.deepEqual(page.texts[1].packets.map(p => p[1]), ['a:3']);
+        await until(() => packetsOf(page).length == 1, 'data again');
+        assert.equal(page.texts.reduce((sum, m) => sum + (m.dropped || 0), 0), 2);
+        assert.deepEqual(packetsOf(page), ['a:3']);
         // A page not open is skipped, without counting
+        const seen = page.texts.length;
         page.readyState = 3;
         await t.send('a:4');
-        await until(() => other.texts.length == 4, 'the other page');
+        await until(() => packetsOf(other).includes('a:4'), 'the other page');
         await sleep(20);
-        assert.equal(page.texts.length, 2);
+        assert.equal(page.texts.length, seen);
     } finally { await t.stop(); }
 });
 
