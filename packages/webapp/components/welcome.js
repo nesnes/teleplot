@@ -77,7 +77,7 @@ function initComponent_welcome(vue) {
                             <b>A file</b>
                             <span class="welcome-sub">.teleplot, .txt or .csv: or drop it on the page</span>
                         </div>
-                        <button class="welcome-btn" @click="$refs.file.click()">Open a file…</button>
+                        <button class="welcome-btn" @click="chooseFile()">Open a file…</button>
                         <input ref="file" type="file" hidden @change="openFile($event)">
                     </div>
 
@@ -251,7 +251,7 @@ function initComponent_welcome(vue) {
     const galleryOf = () => GALLERY.map(([title, ids]) => ({ title, tiles: ids.map((id) => HELP_TILES.find((t) => t.id == id)).filter(Boolean)
         .map((t) => ({ id: t.id, title: t.title, sub: t.sub, picture: helpPicture(t.picture), line: tileLine(t) })) }));
 
-    const remembered = () => { try { return localStorage.getItem(SENDER_KEY); } catch (e) { return null; } };
+    const remembered = () => { try { return teleplotHost.storage().getItem(SENDER_KEY); } catch (e) { return null; } };
 
     return vue.component(name, {
         name: name,
@@ -307,7 +307,7 @@ function initComponent_welcome(vue) {
         methods: {
             setSender(id) {
                 this.sender = id;
-                try { localStorage.setItem(SENDER_KEY, id); } catch (e) { /* (private browsing...: not remembered) */ }
+                try { teleplotHost.storage().setItem(SENDER_KEY, id); } catch (e) { /* (private browsing...: not remembered) */ }
             },
             copy(what, text) {
                 copyText(text); // (main.js)
@@ -326,10 +326,14 @@ function initComponent_welcome(vue) {
                 if (c) c.disconnect();
             },
             // A file goes to the Export and import panel, the only place where files are opened
+            chooseFile() { chooseFiles(this.$refs.file, (files) => this.openFiles(files)); },
             openFile(event) {
                 const input = event.target;
-                if (input.files.length) { this.ctx.droppedFiles = Vue.markRaw(Array.from(input.files)); this.ctx.exportOpen = true; }
+                this.openFiles(input.files);
                 input.value = "";
+            },
+            openFiles(files) {
+                if (files.length) { this.ctx.droppedFiles = Vue.markRaw(Array.from(files)); this.ctx.exportOpen = true; }
             },
             startSample() { startSampleData(this.TP, this.ctx); },
             // The Help, written for this language, on a tile (by default its first: one number, the same message as here, and how to set the language up)

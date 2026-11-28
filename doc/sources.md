@@ -35,11 +35,17 @@ The parsers report what they could not read: `TELEPLOT.parseDataText()` returns 
 
 ## Serial ports (Web Serial)
 
+In VS Code the extension opens the ports (`serialport`) and gives the page a `navigator.serial` made of them: everything below works
+the same, the port is chosen in a Quick Pick of VS Code, and a port without USB ids is named by its path; the ports are released while a
+board is flashed and read again after. See [vscode.md](vscode.md) "Serial ports" and "Flashing a board".
+
 - **Choosing a port** is the browser's job: `requestSerialPort()` opens its dialog and must be called from a click. The page never sees the list of ports. Ports allowed before are given by `getGrantedSerialPorts()` and can be opened without a dialog.
 - **Names**: browsers only tell the USB ids of a port. A few common chips are recognised (`CP210x 10c4:ea60`, `CH340 1a86:7523`...), the others are `USB serial vvvv:pppp`.
-- **Lines**: what the port sends is read line by line. As in Teleplot V1, a line starting with `>` is telemetry (the text protocol after the `>`: `>temp:24.5`, `>pos:1:2|xy`, `>3D|box:S:cube`...), any other line is a log line, stored in the text telemetry `<port name>_text_logs`.
-- **Console**: every line received or sent is also kept as it came in `connection.console.lines` (the last `maxConsoleLines`, 2000): `{t, text, sent, telemetry, problem}`. `problem` marks a telemetry line that could not be understood. `clearConsole()` empties it (the data is not touched).
-- **Sending**: `connection.send(text, lineEnding)`.
+- **Lines**: what the port sends is read line by line (cut on its bytes, so a character split between two reads is decoded whole; a stream without line feeds is cut every 64 KB). As in Teleplot V1, a line starting with `>` is telemetry (the text protocol after the `>`: `>temp:24.5`, `>pos:1:2|xy`, `>3D|box:S:cube`...), any other line is a log line, stored in the text telemetry `<port name>_text_logs`. Since 2026-11-28 (decided with the user) the `>` must be followed by a name, and the line must hold a `:` or a `|` (`TELEPLOT.protocol.isSerialTelemetry`): `>>> ` (the prompt of a REPL), `> ready` and `>help` are log lines. Every line a V1 program or a Teleplot client writes still is telemetry.
+- **Colors**: the color codes of terminals (ANSI escape sequences: ESP-IDF colors its logs) are read by `TELEPLOT.ansi` ([`src/024-ansi.js`](../packages/teleplot-js/src/024-ansi.js): 8 / 16 / 256 / true colors, bold; the colors carry from a line to the next as in a terminal; cursor and title sequences are dropped). The console keeps them; what is stored (the log telemetry, the text given to the parser) has none.
+- **Console**: every line received or sent is also kept in `connection.console.lines` (the last `maxConsoleLines`, 2000): `{n, t, text, spans, bytes, sent, telemetry, problem, mark}`. `n` only grows, `spans` are its colors (`[{text, fg, bold}]`, null without), `bytes` what was read (null for what was sent), `problem` marks a telemetry line that could not be understood, `mark` a line the page adds (`"reset"`). `console.pending` is the line not finished yet (`{text, spans, bytes, t}`: a prompt that waits for its answer, shown before its end comes), `console.revision` changes with both. `clearConsole()` empties it (the data is not touched).
+- **Sending**: `connection.send(text, lineEnding)`; `sendBytes(bytes, label)` writes bytes as they are (keys, Ctrl+C), shown as a sent line only with a label (`"^C"`): the board echoes what it receives.
+- **Reset**: `reset()` (when `canReset()`: the port can set its control lines, Web Serial's `setSignals`, which the VS Code extension has too) sets RTS with DTR off for 100 ms, then both off, then both on: the sequence of the IDEs, which resets an ESP32 (RTS on its EN) and an Arduino (DTR through its capacitor). Boards with a native USB port usually ignore it. A `reset` mark goes in the console.
 - **Speed**: `connection.baudRate`, `setBaudRate()` (the port is opened again).
 - **Lost port**: when the device is unplugged, `connected` goes false and `error` says why; the connection stays in the list. For the browser, a device plugged again is a **new** `SerialPort` (the old one can never be opened again; boards with a native USB port, such as a Leonardo, an ESP32-S3 or an RP2040, also do this when they reset). The connection marks its port `gone` and hands the new one to the same connection (`adopt(port)`), so its console, settings and telemetries, and the commands of those telemetries, stay as they were:
     - when the browser tells that a port with the same USB ids appeared (`navigator.serial` `connect`, only for a port the user allowed: `TELEPLOT.connection.serialPortAppeared(port)`), it is opened at once, tried again every 0.5 s a few times while the system gets it ready. Not for a connection closed on purpose (`disconnect()`).
@@ -55,11 +61,44 @@ The older server-side serial input ([`src/032-dataInputSerial.js`](../packages/t
 - **Summary**: the total rate (samples per second, as in the top menu) and its last minute, the bytes received per second (also on each card: how much `stats.bytes` grew over the last second), the number of telemetries, the age of the last data, and what is wrong (sources down, lines or packets not understood). Its state is Receiving, Idle, Paused or No data yet (with a link to the Help panel).
 - **A card per source**, colored by its state (green: connected, amber: silent for more than 5 s, red: down, grey: disconnected on purpose), with its own rate. Click a card for its details.
     - *Server*: what it receives, the clients seen on it, its telemetries, its problems, the packets the server dropped for this page, a "Times since boot" switch per sender (with its address); Retry now, Remove.
-    - *Serial port*: baud rate, Disconnect / Reconnect (see "Lost port": a device plugged back is read again by itself, the card says so while it waits), Remove, the "Times since boot" switch, and its console with a box to send text and a choice of line ending. **Telemetry lines are hidden in the console by default** (they are on the dashboards); the "Telemetry lines" switch shows them, and a telemetry line that could not be understood is always shown, in red. Follow keeps the newest line in view (scrolling up stops it), Timestamps shows when each line came, Clear empties the console.
+    - *Serial port*: baud rate (a list of the usual ones, and "Other…": a field for any speed, a whole number of bits per second, Enter or a click elsewhere applies it, Esc cancels; the port is opened again at that speed), Disconnect / Reconnect (see "Lost port": a device plugged back is read again by itself, the card says so while it waits), Remove, the "Times since boot" switch, and its console (see "The console").
     - *Robot sample*: start and stop.
 - **Times since boot**: the switch says whether it is in use (how many samples were dated). When it turned itself off (several clocks), the card says why in red, even folded; the switch turns it on again.
-- **Add a source**: a Teleplot server (address and port), or a serial port (baud rate, then the browser's dialog; ports used before are offered directly). In a browser without Web Serial the serial tile explains it.
+- **Add a source**: a Teleplot server (address and port), or a serial port (baud rate, "Other…" included, then the browser's dialog; ports used before are offered directly). In a browser without Web Serial the serial tile explains it.
 - How long data is kept (`TP.state.dataTimeout`), the memory limit and clearing the data are not in this panel: they are in the data menu of the top bar ([`top-menu.md`](top-menu.md) "Data menu").
+
+## The console
+
+The console of a serial port ([`components/serial-console.js`](../packages/webapp/components/serial-console.js)), decided with the user on
+2026-11-28 over mock-ups (where it lives, what it shows, typing to the board, which lines are telemetry, its tools), the same in a browser
+and in VS Code:
+
+- **Where**: in the card of the port, 16rem tall by default, its height dragged by the grip under it (kept for every port; double click:
+  back to the default). ⧉ opens it in a window of its own (a window of the telemetry cards: moved by its title, resized by its corner;
+  a sheet on a phone); the card then says so, with "Back here". Closing the window brings it back too.
+- **What it shows**: the lines as the board sent them, with their colors; control characters as `·`. A line not finished yet (a prompt)
+  is at the bottom, with a yellow mark on its left and a cursor, until its end comes. **Runs of telemetry lines are folded in place**:
+  one dimmed row "⋯ 30 telemetry lines" where they came; a click opens that run (as it grows too), the menu's "Telemetry lines" opens
+  every one. A telemetry line that could not be understood is always shown, in red ("— not understood"); it does not end its run.
+  What the page sent is in blue after "←", a reset is a "⟲ reset" mark. The newest 600 rows are drawn.
+- **Talking to the board**: a field (Enter sends, with the line ending chosen: `
+`, `
+`, `` or none), ↑ ↓ through what was sent
+  (the last 50, per port, kept), and ^C / ^D (bytes 3 and 4). **⌨ Keys** turns the field into the keys mode: every key goes to the board
+  as typed, as a terminal sends it (Enter ``, Backspace DEL, Tab, arrows and Home / End / Delete as escape sequences, Ctrl+letter its
+  control code; characters through the field's input, so dead keys and input methods work; a paste goes whole, its line feeds as
+  ``); Esc gives the keyboard back to the page. The keys mode and the line ending are remembered per port (by its name): a
+  MicroPython board opens in keys mode, an Arduino in line mode.
+- **Tools**: 🔍 search (matches highlighted, Enter / Shift+Enter or ↑ ↓ between them, ≡ only the matching lines; Ctrl+F in the console),
+  ⟲ reset of the board (when the port can), ⧉ window, and ⋯: Follow the newest line (scrolling up stops it, "paused ↓" brings it back),
+  Wrap long lines, Bytes (each line in hex under it), Timestamps, Telemetry lines, Save to a file (the console as it came, with the time
+  of each line: `Espressif 303a-1001 2026-11-28 13-50.txt`), Clear (the data is kept). A toggle that is on shows as a chip next to ⋯
+  ("wrap ✕"): nothing is on without showing.
+- Kept with the host's storage ([`webapp/host.js`](../packages/webapp/host.js): `localStorage` in a browser, VS Code's own storage):
+  `teleplot.serialConsole` = `{height, ports: {name: {keys, ending, history}}}`. The other settings (follow, wrap...) are per
+  connection, shared by the card and the window, not kept.
+- Tested without DOM: [`webapp/tests/serial-console.test.js`](../packages/webapp/tests/serial-console.test.js) (rows, folds, search,
+  colors, keys).
 
 Rates, ages and consoles are not reactive (they change on every message): the panel refreshes four times per second. The rate history is sampled once per second from the start of the application (`startSourcesMonitor`), so the panel has it even when opened later.
 

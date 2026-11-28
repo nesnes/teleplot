@@ -4,7 +4,8 @@ Receives telemetry as UDP packets (port 47269), relays it to the pages through a
 pages back to the devices, and serves the web application ([packages/webapp](../webapp/README.md)). Browsers cannot receive UDP:
 this is what it is for. A serial port needs no server.
 
-Everything about it (options, who can connect, messages): [doc/server.md](../../doc/server.md).
+Everything about it (options, who can connect, messages): [doc/server.md](../../doc/server.md). Its UDP part, [`relay.js`](relay.js), is
+also what the VS Code extension ([packages/vscode](../vscode/README.md)) receives telemetry with.
 
 ```bash
 npm ci

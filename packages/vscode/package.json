@@ -1,0 +1,163 @@
+{
+  "name": "teleplot",
+  "displayName": "Teleplot",
+  "description": "Teleplot - Ridiculously-simple telemetry viewer: curves, gauges, maps, 3D, cameras, logs and commands, from UDP or a serial port.",
+  "version": "2.0.0",
+  "publisher": "alexnesnes",
+  "license": "MIT",
+  "icon": "images/logo-color.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nesnes/teleplot"
+  },
+  "homepage": "https://github.com/nesnes/teleplot",
+  "bugs": "https://github.com/nesnes/teleplot/issues",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Visualization",
+    "Debuggers",
+    "Other"
+  ],
+  "keywords": [
+    "telemetry",
+    "plot",
+    "serial",
+    "arduino",
+    "robotics"
+  ],
+  "main": "./extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:teleplot"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "teleplot.start",
+        "title": "Start teleplot session",
+        "category": "Teleplot",
+        "icon": "$(graph-line)"
+      },
+      {
+        "command": "teleplot.openFile",
+        "title": "Open a file in Teleplot",
+        "category": "Teleplot"
+      },
+      {
+        "command": "teleplot.connectSerial",
+        "title": "Read a serial port",
+        "category": "Teleplot"
+      },
+      {
+        "command": "teleplot.releaseSerial",
+        "title": "Release serial ports for an upload",
+        "category": "Teleplot"
+      },
+      {
+        "command": "teleplot.record",
+        "title": "Reception on / off",
+        "category": "Teleplot"
+      },
+      {
+        "command": "teleplot.commands",
+        "title": "Commands to devices on / off (CMD)",
+        "category": "Teleplot"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "teleplot.openFile",
+          "when": "resourceFilename =~ /\\.(teleplot|teleplot\\.txt|csv|zip)$/",
+          "group": "navigation@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "teleplot.record",
+          "when": "teleplot.running"
+        },
+        {
+          "command": "teleplot.commands",
+          "when": "teleplot.running"
+        },
+        {
+          "command": "teleplot.releaseSerial",
+          "when": "teleplot.running"
+        }
+      ]
+    },
+    "customEditors": [
+      {
+        "viewType": "teleplot.file",
+        "displayName": "Teleplot",
+        "selector": [
+          {
+            "filenamePattern": "*.teleplot"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "teleplot.textFile",
+        "displayName": "Teleplot",
+        "selector": [
+          {
+            "filenamePattern": "*.teleplot.txt"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "configuration": {
+      "title": "Teleplot",
+      "properties": {
+        "teleplot.udpPort": {
+          "type": "integer",
+          "default": 47269,
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "UDP port the telemetry is received on (the default of every Teleplot client). Taken when Teleplot starts."
+        },
+        "teleplot.commandPort": {
+          "type": "integer",
+          "default": 47268,
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "UDP port of this machine the raw commands of Teleplot V1 pages are sent to. Commands of settings and buttons go back to the device that sent the telemetry."
+        },
+        "teleplot.readOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Refuse to send commands to the devices over UDP: they are only watched."
+        },
+        "teleplot.serial.releaseForUploads": {
+          "type": "boolean",
+          "default": true,
+          "description": "Close the serial ports while a task or a command of the terminal flashes a board (PlatformIO Upload, ESP-IDF Flash, arduino-cli upload, esptool...), and read them again when it ends."
+        },
+        "teleplot.serial.uploadPattern": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Regular expression (case ignored) matched against the name, definition and command line of tasks and commands of the terminal: those that match flash a board. Empty: `\\b(upload|uploadfs|flash|program|burn|avrdude|esptool(\\.py)?|espflash|bossac|dfu-util|picotool|stm32flash|teensy_loader_cli|uf2conv(\\.py)?|nrfjprog)\\b`."
+        },
+        "teleplot.serial.releaseInBackground": {
+          "type": "boolean",
+          "default": false,
+          "description": "Close the serial ports while VS Code is not the active window, and read them again when it is: another program (the Arduino IDE...) can then flash the board without any click."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node tests/run.js"
+  },
+  "dependencies": {
+    "serialport": "^13.0.0"
+  }
+}

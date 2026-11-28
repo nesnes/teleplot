@@ -1,5 +1,6 @@
-// Handle default theme: the one of the system, also when it changes during the session (the last choice made wins: system or Edit panel)
-{
+// Handle default theme: the one of the system, also when it changes during the session (the last choice made wins: system or Edit panel).
+// A host that has a theme of its own (VS Code) sets it instead (host.js).
+if (!teleplotHost.ownsTheme) {
     const darkQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
     if (darkQuery?.matches) document.documentElement.dataset["theme"] = "dark";
     darkQuery?.addEventListener?.("change", (event) => { document.documentElement.dataset["theme"] = event.matches ? "dark" : "light"; });
@@ -194,14 +195,22 @@ var app = Vue.createApp({
         };
         window.addEventListener("dragover", this._onFileDragOver);
         window.addEventListener("drop", this._onFileDrop);
+        // Files a host opens (VS Code: a file of the Explorer, its Open dialog) go the same way (host.js)
+        teleplotHost.openFiles = (files)=>{
+            this.ctx.droppedFiles = Vue.markRaw(Array.from(files));
+            this.ctx.exportOpen = true;
+        };
         console.log("Teleplot loaded:", this.TP);
         Vue.provide("TP", this.TP);
         Vue.provide("ctx", this.ctx);
         Vue.provide("editor", this.editor);
 
-        // Create default connection
-        const server = defaultServer();
-        this.TP.connection.addConnectionTeleplotServer(server.address, server.port);
+        // Create default connection: the server the page came from, or what the host gives (host.js)
+        if (teleplotHost.connect) teleplotHost.connect(this.TP);
+        else {
+            const server = defaultServer();
+            this.TP.connection.addConnectionTeleplotServer(server.address, server.port);
+        }
         startSourcesMonitor(this.TP); // The Sources panel shows the last minute of the data rate, even when it is opened later
     }
 });
@@ -233,6 +242,7 @@ app.directive("value", {
 initComponent_top_menu(app);
 initComponent_welcome(app);
 initComponent_panel_help(app);
+initComponent_serial_console(app);
 initComponent_panel_sources(app);
 initComponent_panel_export(app);
 initComponent_panel_telemetries(app);
@@ -245,6 +255,7 @@ app.mount("#app")
 // Copy a text. navigator.clipboard only exists on secure pages (https or localhost): a phone that opens the page of a computer at its
 // address on the network (http://192.168.x.x) has the older way only, a selected field and the copy command.
 function copyText(text) {
+    if (teleplotHost.copyText) return Promise.resolve(teleplotHost.copyText(text));
     if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => {});
     const field = document.createElement("textarea");
     field.value = text;

@@ -20,6 +20,7 @@ function fakePort(info = { usbVendorId: 0x10c4, usbProductId: 0xea60 }) {
         },
         async close() { port.closes++; port.readable = null; port.writable = null; },
         feed(text) { controller.enqueue(new TextEncoder().encode(text)); },
+        controller: () => controller,
         lose() { controller.error(Object.assign(new Error('The device has been lost.'), { name: 'NetworkError' })); },
     };
     return port;
@@ -45,6 +46,8 @@ test('a serial port is opened at its baud rate and listed with the connections',
     assert.equal(T.connection.connections.length, 1);
     const C = T.connection.ConnectionSerial;
     assert.equal(C.portName({ getInfo: () => ({}) }), 'Serial port');
+    assert.equal(C.portName({ getInfo: () => ({}), path: '/dev/ttyS0' }), '/dev/ttyS0', 'a host gives the path: the name of a port without USB ids');
+    assert.equal(C.portName({ getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }), path: '/dev/ttyUSB0' }), 'CH340 1a86:7523', 'not of a USB port');
     assert.equal(C.portName({ getInfo: () => ({ usbVendorId: 0x1234, usbProductId: 0x1 }) }), 'USB serial 1234:0001');
     await conn.disconnect();
 });
@@ -72,9 +75,10 @@ test('lines are read whatever the chunks: ">" lines are telemetry, the others ar
 
 test('telemetry lines that cannot be understood are counted and marked; the console is limited and can be cleared', async () => {
     const { T, port, conn } = await open();
-    port.feed('>temp 24.5\n>ok:1\nplain text without colon\n');
+    port.feed('>temp:abc\n>ok:1\nplain text without colon\n');
     await tick();
     assert.deepEqual(conn.console.lines.map(l => l.problem), [true, false, false], 'a log line is never a problem');
+    assert.equal(T.datastore.getTelemetry('temp').data[20], undefined, 'not stored as NaN');
     assert.equal(conn.stats.problems, 1);
     conn.maxConsoleLines = 3;
     const revision = conn.console.revision;
@@ -330,5 +334,60 @@ test('Reconnect right after the port was lost waits for it to be closed', async 
     port.feed('>a:1\n');
     await tick();
     assert.equal(T.datastore.hasTelemetry('a'), true);
+    await conn.disconnect();
+});
+
+test('the console: colors as spans (the stored log has none), the bytes of each line, the line not finished yet', async () => {
+    const { T, port, conn } = await open();
+    port.feed('\x1b[0;31mE (1203) imu: I2C timeout\x1b[0m\r\nMicroPython v1.22\r\n>');
+    await tick();
+    const [error] = conn.console.lines;
+    assert.equal(error.text, 'E (1203) imu: I2C timeout');
+    assert.deepEqual(error.spans, [{ text: 'E (1203) imu: I2C timeout', fg: 'red', bold: false }]);
+    assert.equal(error.bytes[0], 0x1b, 'the bytes as read');
+    assert.deepEqual(logOf(T, conn).data[23].data[0], ['E (1203) imu: I2C timeout', 'MicroPython v1.22'], 'stored without the codes');
+    assert.equal(conn.console.pending.text, '>');
+    port.feed('>> ');
+    await tick();
+    assert.equal(conn.console.pending.text, '>>> ', 'the prompt is shown while it waits for its end');
+    assert.equal(conn.console.lines.length, 2);
+    port.feed('\n');
+    await tick();
+    assert.equal(conn.console.pending, null);
+    assert.deepEqual(conn.console.lines.slice(-1).map(l => [l.text, l.telemetry]), [['>>> ', false]], 'a prompt is not telemetry');
+    assert.ok(conn.console.lines.every((l, i, all) => i == 0 || l.n > all[i - 1].n), 'lines are numbered');
+    await conn.disconnect();
+});
+
+test('a line cut between two reads, in the middle of a character, is decoded whole; a stream without line feeds is cut', async () => {
+    const { port, conn } = await open();
+    const bytes = new TextEncoder().encode('température\n');
+    port.controller().enqueue(bytes.subarray(0, 3));
+    port.controller().enqueue(bytes.subarray(3));
+    await tick();
+    assert.equal(conn.console.lines[0].text, 'température');
+    port.controller().enqueue(new Uint8Array(70000).fill(0xff));
+    await tick();
+    assert.equal(conn.console.lines.length, 2, 'past 64 KB, what waits is made a line');
+    assert.equal(conn.console.lines[1].bytes.length, 70000);
+    assert.equal(conn.console.pending, null);
+    await conn.disconnect();
+});
+
+test('keys and control characters as bytes; a reset by the control lines, marked in the console', async () => {
+    const { T, port, conn } = await open();
+    assert.equal(await conn.sendBytes(new Uint8Array([3]), '^C'), true);
+    assert.equal(await conn.sendBytes('ab'), true);
+    assert.deepEqual(port.written, ['\x03', 'ab']);
+    assert.deepEqual(conn.console.lines.map(l => [l.text, l.sent]), [['^C', true]], 'a key typed is not a line: the board echoes it');
+    assert.equal(conn.canReset(), false, 'a port without control lines');
+    const signals = [];
+    port.setSignals = async (s) => { signals.push(s); };
+    assert.equal(conn.canReset(), true);
+    const resetting = conn.reset();
+    for (let i = 0; i < 4; i++) { await tick(); T.__timers.run(); } // (the waits between the steps: fake timers)
+    assert.equal(await resetting, true);
+    assert.deepEqual(signals, [{ dataTerminalReady: false, requestToSend: true }, { dataTerminalReady: false, requestToSend: false }, { dataTerminalReady: true, requestToSend: true }]);
+    assert.equal(conn.console.lines.at(-1).mark, 'reset');
     await conn.disconnect();
 });

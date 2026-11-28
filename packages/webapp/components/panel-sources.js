@@ -4,9 +4,8 @@
  *   many telemetries, when the last data came, and what is wrong (sources that are down, lines that could not be understood).
  * - One card per source, colored by its state:
  *     - Teleplot server (UDP relayed through a WebSocket): state, next automatic try, clients seen on it, retry / remove.
- *     - Serial port, opened by the browser itself (Web Serial): baud rate, connect / disconnect, and a console with what the port sends
- *       and a box to send text. Lines starting with ">" are telemetry: they are hidden in the console until asked for (the ones that
- *       could not be understood are always shown).
+ *     - Serial port, opened by the browser itself (Web Serial) or by VS Code: baud rate, connect / disconnect, and its console
+ *       (serial-console.js: what the port sends, a field and keys to send; in the card or in a window of its own).
  *     - The robot sample (see sample-controls.js).
  * - "Add a source": a server (address and port) or a serial port (the browser asks which one).
  * - "Times since boot" (doc/sources.md): per device of a source, times written since its boot (before 1973) are dated by the page.
@@ -17,8 +16,11 @@
  * (raw data, updated on every message): the panel refreshes on a timer.
  */
 const SOURCES_BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000, 2000000];
-const SOURCES_LINE_ENDINGS = [["\n", "\\n"], ["\r\n", "\\r\\n"], ["\r", "\\r"], ["", "none"]];
-const SOURCES_CONSOLE_LINES = 300; // Lines of a console on display (the library keeps more)
+// A baud rate typed in ("Other…"): a whole number of bits per second, else null (refused: the field goes back to the speed in use)
+function sourcesBaudRate(text) {
+    const rate = Number(String(text).trim());
+    return Number.isInteger(rate) && rate >= 1 && rate <= 100000000 ? rate : null;
+}
 
 // Samples per second of the telemetries of a source (every telemetry when no source is given), from their latest timestamps
 function sourcesRate(TP, sourceId) {
@@ -110,7 +112,7 @@ function initComponent_panel_sources(vue) {
               <!-- Teleplot server: details -->
               <template v-if="s.kind == 'server' && isOpen(s)">
                 <dl class="sources-kv">
-                  <dt>Receives</dt><dd>UDP port {{s.conn.udp.port}}, relayed by the server</dd>
+                  <dt>Receives</dt><dd>UDP port {{s.conn.udp.port}}, relayed by {{s.conn.relayedBy || 'the server'}}</dd>
                   <dt>Clients</dt><dd>{{s.clients.length ? s.clients.join(', ') : 'none seen (clients name themselves with the binary protocol)'}}</dd>
                   <dt>Telemetries</dt><dd>{{s.telemetryCount}}</dd>
                   <dt>Problems</dt><dd :class="{'sources-danger': s.problems > 0}">{{s.problems ? s.problems + ' packets or lines not understood' : 'none'}}</dd>
@@ -134,14 +136,19 @@ function initComponent_panel_sources(vue) {
               </template>
 
               <!-- Serial port: settings, console, send -->
-              <template v-if="s.kind == 'serial' && isOpen(s) && consoleUi[s.id]">
+              <template v-if="s.kind == 'serial' && isOpen(s)">
                 <div class="sources-line sources-actions">
                   <label class="sources-sub">Baud
-                    <select class="sources-field" :value="s.conn.baudRate" @change="s.conn.setBaudRate(Number($event.target.value))">
+                    <input v-if="baudOther[s.id]" :ref="focusField" class="sources-field sources-baud" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" v-value="s.conn.baudRate"
+                      title="Any speed the port and the board agree on (Enter to apply, Esc to cancel)"
+                      @keydown.enter.prevent="$event.target.blur()" @keydown.esc.stop.prevent="cancelBaud($event, s.id)" @blur="otherBaud($event, s.id, (rate) => s.conn.setBaudRate(rate))">
+                    <select v-else class="sources-field" :value="s.conn.baudRate" @change="pickBaud($event, s.id, (rate) => s.conn.setBaudRate(rate))">
                       <option v-for="b in baudRates(s.conn.baudRate)" :key="b" :value="b">{{b}}</option>
+                      <option value="other">Other…</option>
                     </select>
                   </label>
                   <span class="sources-grow"></span>
+                  <button v-if="s.connected && canRelease" class="sources-btn" title="Closes the serial ports so that another program can flash the board (Arduino IDE...). They are read again when the device comes back, or with Reconnect. Uploads that VS Code runs (tasks, terminal) release them by themselves." @click="releaseSerial()">Release for upload</button>
                   <button v-if="s.connected" class="sources-btn" @click="s.conn.disconnect()">Disconnect</button>
                   <button class="sources-btn sources-ghost" @click="remove(s)">Remove</button>
                 </div>
@@ -155,24 +162,11 @@ function initComponent_panel_sources(vue) {
                     <tr v-for="r in d.rows" :key="r.key" :title="r.title"><td>{{r.icon}} {{r.name}}</td><td class="sources-cmd-value">{{r.value}}</td><td><span v-if="r.mark" class="sources-cmd-icon" :class="'sources-cmd-' + r.status">{{r.mark}}</span></td></tr>
                   </table>
                 </template>
-                <div class="sources-console" :ref="el => setConsole(s.id, el)" @scroll="onConsoleScroll(s.id, $event)">
-                  <div v-for="line in s.lines" :key="line.key" :class="line.cls"><span v-if="ui(s.id).timestamps" class="sources-console-time">{{line.time}}</span>{{line.text}}</div>
-                  <div v-if="!s.lines.length" class="sources-console-empty">{{s.hidden ? 'Only telemetry lines so far (hidden).' : 'Nothing received yet.'}}</div>
-                </div>
-                <div class="sources-line sources-actions">
-                  <input class="sources-field sources-grow" type="text" placeholder="text to send" spellcheck="false" autocomplete="off" :disabled="!s.connected"
-                    v-model="ui(s.id).text" @keydown.enter="send(s)">
-                  <select class="sources-field" title="Line ending added to what is sent" v-model="ui(s.id).ending">
-                    <option v-for="e in lineEndings" :key="e[1]" :value="e[0]">{{e[1]}}</option>
-                  </select>
-                  <button class="sources-btn sources-primary" :disabled="!s.connected" @click="send(s)">Send</button>
-                </div>
-                <div class="sources-line sources-actions sources-tools">
-                  <button class="sources-pill" :class="{on: ui(s.id).follow}" title="Stay on the newest line" @click="setFollow(s.id, !ui(s.id).follow)">Follow</button>
-                  <button class="sources-pill" :class="{on: ui(s.id).timestamps}" title="Show when each line came" @click="ui(s.id).timestamps = !ui(s.id).timestamps">Timestamps</button>
-                  <button class="sources-pill" :class="{on: ui(s.id).showTelemetry}" :title="'Lines starting with > are telemetry: ' + s.hidden + ' hidden'" @click="ui(s.id).showTelemetry = !ui(s.id).showTelemetry">Telemetry lines</button>
-                  <span class="sources-grow"></span>
-                  <button class="sources-btn sources-ghost" title="Empties the console (the data is kept)" @click="s.conn.clearConsole()">Clear</button>
+                <!-- The console (serial-console.js), or where it is when it has a window of its own -->
+                <serial-console v-if="!consoleInWindow(s.id)" :conn-id="s.id" place="card"></serial-console>
+                <div v-else class="sources-line sources-actions">
+                  <span class="sources-sub">The console is in a window</span><span class="sources-grow"></span>
+                  <button class="sources-btn" title="Bring the console back into this card" @click="consoleBack(s.id)">Back here</button>
                 </div>
               </template>
             </div>
@@ -210,16 +204,22 @@ function initComponent_panel_sources(vue) {
                 <button class="sources-btn sources-primary" @click="addServer()">Connect</button>
               </div>
               <template v-if="addKind == 'serial'">
-                <div v-if="!serialSupported" class="sources-hint"><b>Serial ports need Chrome, Edge or Opera on a computer.</b><br>This browser cannot open them. Data sent over the network (UDP, through a Teleplot server) works everywhere.</div>
+                <div v-if="!serialSupported" class="sources-hint"><template v-if="serialUnavailable">{{serialUnavailable}}</template><template v-else><b>Serial ports need Chrome, Edge or Opera on a computer.</b><br>This browser cannot open them.</template> Data sent over the network (UDP, through a Teleplot server) works everywhere.</div>
                 <template v-else>
                   <div class="sources-line sources-actions">
                     <label class="sources-sub">Baud
-                      <select class="sources-field" v-model.number="addBaud"><option v-for="b in baudRates(addBaud)" :key="b" :value="b">{{b}}</option></select>
+                      <input v-if="baudOther.add" :ref="focusField" class="sources-field sources-baud" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" v-value="addBaud"
+                        title="Any speed the port and the board agree on (Enter to apply, Esc to cancel)"
+                        @keydown.enter.prevent="$event.target.blur()" @keydown.esc.stop.prevent="cancelBaud($event, 'add')" @blur="otherBaud($event, 'add', (rate) => { addBaud = rate; })">
+                      <select v-else class="sources-field" :value="addBaud" @change="pickBaud($event, 'add', (rate) => { addBaud = rate; })">
+                        <option v-for="b in baudRates(addBaud)" :key="b" :value="b">{{b}}</option>
+                        <option value="other">Other…</option>
+                      </select>
                     </label>
                     <span class="sources-grow"></span>
                     <button class="sources-btn sources-primary" @click="chooseSerial()">Choose a port…</button>
                   </div>
-                  <div class="sources-sub">Your browser will ask which port to open.<template v-if="granted.length"> Used before:</template></div>
+                  <div class="sources-sub">{{hostName ? hostName + ' asks' : 'Your browser will ask'}} which port to open.<template v-if="granted.length"> Used before:</template></div>
                   <div v-if="granted.length" class="sources-line sources-actions sources-tools">
                     <button v-for="(g, i) in granted" :key="i" class="sources-pill" @click="addGranted(g)">{{g.name}}</button>
                   </div>
@@ -272,6 +272,7 @@ function initComponent_panel_sources(vue) {
         .sources-head { cursor: pointer; }
         .sources-dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--sc, var(--color-text-muted)); }
         .sources-ok > .sources-line > .sources-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 25%, transparent); }
+        .sources-baud { width: 7rem; }
         .sources-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .sources-bytes { flex: none; font: 0.9rem var(--mono); font-variant-numeric: tabular-nums; color: var(--color-text-muted); white-space: nowrap; }
         .sources-hero .sources-bytes { font-size: 1.1rem; align-self: flex-end; padding-bottom: 0.25rem; }
@@ -306,19 +307,6 @@ function initComponent_panel_sources(vue) {
         .sources-tile.on { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 10%, var(--color-bg-light)); }
         .sources-hint { margin-top: 0.4rem; background: color-mix(in srgb, var(--color-warning) 14%, var(--color-bg-light)); border-left: 3px solid var(--color-warning); border-radius: 0.3rem; padding: 0.45rem 0.6rem; font-size: 0.95rem; }
 
-        /* Serial console: a terminal, dark in both themes */
-        .sources-console {
-            margin-top: 0.4rem; height: 12rem; overflow: auto; scrollbar-width: thin;
-            background: hsl(210 17% 9%); color: hsl(0 0% 80%); border-radius: 0.4rem; padding: 0.35rem 0.55rem;
-            font: 0.88rem/1.5 var(--mono); white-space: pre;
-        }
-        .sources-console-time { color: hsl(0 0% 50%); margin-right: 0.6em; }
-        .sources-console-sent { color: hsl(204 70% 66%); }
-        .sources-console-sent::before { content: "\\2190  "; }
-        .sources-console-telemetry { color: hsl(145 50% 60%); }
-        .sources-console-problem { color: hsl(6 85% 68%); }
-        .sources-console-problem::after { content: "   \\2014  not understood"; opacity: 0.8; }
-        .sources-console-empty { color: hsl(0 0% 50%); white-space: normal; }
     `;
     // Add css to head
     {
@@ -338,15 +326,17 @@ function initComponent_panel_sources(vue) {
             return {
                 tick: 0,           // Rates, ages and consoles are not reactive: refreshed on a timer
                 opened: {},        // Source id -> details shown ? (serial ports are open until closed, servers closed until opened)
-                consoleUi: {},     // Serial source id -> {showTelemetry, timestamps, follow, text, ending}
                 adding: false,
                 addKind: "server",
+                hostName: teleplotHost.name, // (host.js: "" in a browser, "VS Code"...)
+                canRelease: !!teleplotHost.releaseSerial, // The host can close the ports for an upload by another program
+                serialUnavailable: teleplotHost.serialUnavailable || "", // Why the host cannot open serial ports
                 addAddress: defaultServer().address, // (main.js: the server the page came from)
                 addPort: defaultServer().port,
                 addBaud: 115200,
+                baudOther: {},     // Source id (or "add") -> its baud rate is being typed ("Other…")
                 addError: "",
                 granted: [],       // Serial ports allowed before: [{port, name}]
-                lineEndings: SOURCES_LINE_ENDINGS,
                 sinceBootTitle: "A board without a date writes times since its boot (they would read as 1970): on, the page dates them from when they arrive. Times of 1973 or later are always kept as sent.",
                 bytesTitle: "Data received by this page per second: the content of packets and lines, without network or serial framing",
             }
@@ -365,18 +355,18 @@ function initComponent_panel_sources(vue) {
                     const last = conn.stats.lastMessage ? "last data " + sourcesFormatAge(now - conn.stats.lastMessage) + " ago" : "nothing received yet";
                     const silent = conn.stats.lastMessage > 0 && now - conn.stats.lastMessage > 5000;
                     const source = {
-                        id: conn.id, conn, kind: serial ? "serial" : (conn.type == "local" ? "local" : "server"), badge: serial ? "SERIAL" : (conn.type == "local" ? "PAGE" : "SERVER"), name: conn.name,
+                        id: conn.id, conn, kind: serial ? "serial" : (conn.type == "local" ? "local" : "server"), badge: serial ? "SERIAL" : (conn.type == "local" ? "PAGE" : (conn.relayedBy ? "UDP" : "SERVER")), name: conn.name,
                         connected: conn.connected, rateText: sourcesFormatRate(rate), problems: conn.stats.problems, dropped: conn.stats.dropped || 0,
                         bytesText: conn.id in sourcesMonitor.byteRates ? sourcesFormatBytes(sourcesMonitor.byteRates[conn.id]) : "",
                         state: conn.connected ? (silent ? "warn" : "ok") : "bad", summary: "", lines: [], hidden: 0, clients: [], telemetryCount: 0,
                         commands: this.commandsOf(conn.id), readOnly: !!conn.readOnly, clocks: this.clocksOf(conn),
                     };
                     if (serial) {
-                        if (conn.connected) source.summary = `This browser (Web Serial) · ${conn.baudRate} baud · ${last}`;
+                        const where = (teleplotHost.name || "This browser (Web Serial)") + (conn.port && conn.port.path ? " · " + conn.port.path : "");
+                        if (conn.connected) source.summary = `${where} · ${conn.baudRate} baud · ${last}`;
                         else if (conn.gone && !conn.closed) source.summary = `${conn.error || "The device was lost"} · read again when it is plugged back`;
                         else if (conn.error) source.summary = conn.error;
                         else { source.summary = `Disconnected · ${conn.baudRate} baud · its data is kept`; source.state = "idle"; }
-                        if (this.isOpen(source)) Object.assign(source, this.consoleLines(conn));
                     }
                     else if (conn.type == "local") source.summary = `A source of this page · ${last}`;
                     else {
@@ -386,7 +376,7 @@ function initComponent_panel_sources(vue) {
                         if (conn.connected) source.summary = `Connected · UDP :${conn.udp.port} · ${mine.length} client${mine.length == 1 ? "" : "s"} · ${last}`;
                         else {
                             const wait = conn.nextRetryAt ? Math.max(0, Math.ceil((conn.nextRetryAt - now) / 1000)) : -1;
-                            source.summary = (conn.everConnected ? "Connection lost" : "Cannot be reached") + (wait >= 0 ? ` · next try in ${wait} s` : "");
+                            source.summary = (conn.closeReason || (conn.everConnected ? "Connection lost" : "Cannot be reached")) + (wait >= 0 ? ` · next try in ${wait} s` : "");
                         }
                     }
                     return source;
@@ -490,55 +480,30 @@ function initComponent_panel_sources(vue) {
             },
             isOpen(source) { return source.kind == "serial" ? this.opened[source.id] !== false : this.opened[source.id] === true; },
             toggle(source) { this.opened[source.id] = !this.isOpen(source); },
-            // Settings of the console of a serial source (created by ensureUi, outside of any rendering)
-            ui(id) { return this.consoleUi[id] || { showTelemetry: false, timestamps: false, follow: true, text: "", ending: "\n" }; },
-            ensureUi() {
-                for (const conn of this.TP.connection.connections) {
-                    if (conn.type == "serial" && !this.consoleUi[conn.id]) this.consoleUi[conn.id] = { showTelemetry: false, timestamps: false, follow: true, text: "", ending: "\n" };
-                }
+            // The baud rate select: a speed of the list, or "Other…", which turns it into a field
+            pickBaud(event, key, apply) {
+                if (event.target.value == "other") { this.baudOther[key] = true; return; }
+                apply(Number(event.target.value));
             },
+            // The field of "Other…" is left (Enter, a click elsewhere): its speed is applied when it is one; Esc leaves it without
+            otherBaud(event, key, apply) {
+                if (!this.baudOther[key]) return;
+                this.baudOther[key] = false;
+                const rate = sourcesBaudRate(event.target.value);
+                if (rate) apply(rate);
+            },
+            cancelBaud(event, key) { this.baudOther[key] = false; },
+            focusField(el) { if (el && document.activeElement !== el) { el.focus(); this.$nextTick(() => el.select()); } }, // (selected once it has its value: typing replaces it)
             baudRates(current) { return SOURCES_BAUD_RATES.includes(Number(current)) ? SOURCES_BAUD_RATES : SOURCES_BAUD_RATES.concat([Number(current)]).sort((a, b) => a - b); },
-            // Lines of a console to display: the latest ones, without the telemetry lines unless asked (a telemetry line that could not be
-            // understood is always shown: it is what one looks for)
-            consoleLines(conn) {
-                const ui = this.ui(conn.id);
-                const all = conn.console.lines;
-                const pad = (n, w = 2) => String(n).padStart(w, "0");
-                const lines = [];
-                let hidden = 0;
-                for (let i = all.length - 1; i >= 0 && lines.length < SOURCES_CONSOLE_LINES; i--) {
-                    const l = all[i];
-                    if (l.telemetry && !l.problem && !ui.showTelemetry) { hidden++; continue; }
-                    const d = new Date(l.t);
-                    lines.push({
-                        key: l.t + ":" + i, text: l.text,
-                        time: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`,
-                        cls: l.sent ? "sources-console-sent" : (l.problem ? "sources-console-problem" : (l.telemetry ? "sources-console-telemetry" : "")),
-                    });
-                }
-                return { lines: lines.reverse(), hidden };
-            },
-            setConsole(id, el) { if (el) this._consoles[id] = el; else delete this._consoles[id]; },
-            // Scrolling up to read stops following the newest line; coming back to the bottom follows again
-            onConsoleScroll(id, event) {
-                const el = event.target;
-                if (this.consoleUi[id]) this.consoleUi[id].follow = el.scrollHeight - el.scrollTop - el.clientHeight < 6;
-            },
-            setFollow(id, follow) {
-                this.ui(id).follow = follow;
-                if (follow && this._consoles[id]) this._consoles[id].scrollTop = this._consoles[id].scrollHeight;
-            },
-            async send(source) {
-                const ui = this.ui(source.id);
-                if (!source.connected) return;
-                if (await source.conn.send(ui.text, ui.ending)) ui.text = "";
-                this.tick++;
-            },
             remove(source) {
                 this.TP.connection.removeConnection(source.conn);
                 delete this.opened[source.id];
-                delete this.consoleUi[source.id];
+                this.consoleBack(source.id);
             },
+            releaseSerial() { teleplotHost.releaseSerial(); },
+            // The console of a port in a window of its own (serial-console.js, telemetry-card.js)
+            consoleInWindow(id) { return tcardState.pinned.some((card) => card.kind === "console" && card.id === id); },
+            consoleBack(id) { tcardUnpinConsole(id); },
             toggleSample() { if (this.ctx.sampleRunning) stopSampleData(this.ctx); else startSampleData(this.TP, this.ctx); },
             async startAdding() {
                 this.adding = true;
@@ -566,17 +531,8 @@ function initComponent_panel_sources(vue) {
                 this.adding = false;
             },
         },
-        created() { this._consoles = {}; },
         mounted() {
-            this.ensureUi();
-            this._timer = setInterval(() => { this.ensureUi(); this.tick++; }, 250);
-        },
-        // New lines: the consoles that follow stay on the newest one
-        updated() {
-            for (const id in this._consoles) {
-                const el = this._consoles[id];
-                if (this.consoleUi[id] && this.consoleUi[id].follow && el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop = el.scrollHeight;
-            }
+            this._timer = setInterval(() => { this.tick++; }, 250);
         },
         unmounted() { clearInterval(this._timer); },
         template: vueHTML,

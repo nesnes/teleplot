@@ -114,14 +114,7 @@ function exportZoom(TP, dashboard) {
     return undefined;
 }
 function exportDownload(parts, name, type) {
-    const url = URL.createObjectURL(new Blob(parts, { type }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    teleplotHost.saveFile(parts, name, type); // (a download in a browser, a save dialog in VS Code: host.js)
 }
 
 // What an export holds, for its recap: { periods: [texts], telemetries: [{name, samples}, biggest first], dashboards }
@@ -294,7 +287,7 @@ function initComponent_panel_export(vue) {
                 <!-- Nothing chosen: where to drop -->
                 <div v-if="!pending" class="export-drop" :class="{over: dragging}">
                     <b>Drop a file anywhere on the page</b>
-                    <span>or <button type="button" class="export-link" @click="$refs.file.click()">choose a file…</button></span>
+                    <span>or <button type="button" class="export-link" @click="chooseFile()">choose a file…</button></span>
                     <small>.teleplot (binary), .teleplot.txt (text protocol lines, dashboards), .teleplot.csv, the log of a device, or a .zip (a data file with the files its shapes link to)</small>
                     <input ref="file" type="file" multiple hidden @change="pick($event.target.files); $event.target.value = ''">
                 </div>
@@ -827,6 +820,7 @@ function initComponent_panel_export(vue) {
                 this.ctx.droppedFiles = null;
                 this.pick(files);
             },
+            chooseFile() { chooseFiles(this.$refs.file, (files) => this.pick(files)); },
             pick(files) {
                 this.queue.push(...Array.from(files || []).map((file) => Vue.markRaw(file))); // (a File behind a proxy cannot be read)
                 this.next();

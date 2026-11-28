@@ -16,9 +16,10 @@ TELEPLOT.parseDataText = function(msgIn){
     let msgList = (""+msgIn.data).split("\n");
     for(let msg of msgList){
         try{
-            // Inverted logic on serial port for usability
-            if(fromSerial && msg.startsWith(">")) msg = msg.substring(1);// remove '>' to consider as variable
-            else if(fromSerial && !msg.startsWith(">")) msg = ">:"+msg;// add '>' to consider as log
+            // Inverted logic on serial port for usability: a line of telemetry starts with ">" (TELEPLOT.protocol.isSerialTelemetry), any
+            // other line is a log line of the port (">>> ", "> ready" included)
+            if(fromSerial && TELEPLOT.protocol.isSerialTelemetry(msg)) msg = msg.substring(1);// remove '>' to consider as variable
+            else if(fromSerial) msg = ">:"+msg;// add '>' to consider as log
             
             // Command
             if(msg.startsWith("|"))
@@ -48,7 +49,7 @@ TELEPLOT.parseDataText = function(msgIn){
             // Data
             else {
                 if(msg.trim().length > 0 && !msg.includes(":")) problems++; // Not a "name:value" line: ignored
-                _parseDataText_parseVariablesData(msg, now);
+                problems += _parseDataText_parseVariablesData(msg, now) || 0;
             }
         }
         catch(e){ problems++; console.log(e); }
@@ -106,6 +107,7 @@ function _parseDataText_parseLog(msg, now, input)
 
 // msg : a String containing data of a variable, ex : "myValue:1627551892437:1234|g"
 // now : a Number representing a timestamp 
+// Returns the number of values it could not understand
 function _parseDataText_parseVariablesData(msg, now)
 {
     if(!msg.includes(':')) return;
@@ -138,6 +140,9 @@ function _parseDataText_parseVariablesData(msg, now)
     // Extract values array
     let values = msg.substring(startIdx+1, endIdx).split(';')
     let timestampArray = [];
+    let notNumbers = 0; // Values of a number telemetry that are not numbers ("temp:24.5:bad"): not understood, not stored as NaN
+    // A number, or undefined when the text is not one (a NaN written as such is a number: "nan")
+    let number = (text) => { let n = parseFloat(text); return Number.isNaN(n) && !/^\s*[-+]?nan\s*$/i.test(text) ? undefined : n; };
     let timed = []; // Indexes of the texts whose time the device wrote (the parts of a stack sample: see below)
     let xArray = [];
     let yArray = [];
@@ -178,8 +183,10 @@ function _parseDataText_parseVariablesData(msg, now)
             timestampArray.push(dims.length > 3 ? _parseDataText_time(parseFloat(dims[3]), name, now) : now);
         }
         else if(dims.length == 1){ // Number no timestamp
+            let n = isTextFormatTelem ? dims[0] : number(dims[0]);
+            if(n === undefined) { notNumbers++; continue; }
             timestampArray.push(now);
-            xArray.push(isTextFormatTelem?dims[0]:parseFloat(dims[0]));
+            xArray.push(n);
         }
         else if(dims.length == 2){
             let v1 = parseFloat(dims[0]);
@@ -189,8 +196,10 @@ function _parseDataText_parseVariablesData(msg, now)
                 yArray.push(parseFloat(dims[1]));
             }
             else { // Number timestamp or Text timestamp
+                let n = isTextFormatTelem ? dims[1] : number(dims[1]);
+                if(n === undefined) { notNumbers++; continue; }
                 timestampArray.push(_parseDataText_time(v1, name, now)); // convert to seconds
-                xArray.push(isTextFormatTelem?dims[1]:parseFloat(dims[1]));
+                xArray.push(n);
             }
         }
         else if(dims.length == 3){ // xy timestamp
@@ -236,6 +245,7 @@ function _parseDataText_parseVariablesData(msg, now)
             telemetry.addData(TELEPLOT.protocol.SECTION_TYPE_TELEM_DATA_NUMBER, timestampArray, [xArray]);
         }
     }
+    return notNumbers;
 }
 
 // "%3A" -> ":" : how the names of "ATTR|" and "TH|" lines write the characters that separate their fields

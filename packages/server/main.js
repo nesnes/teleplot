@@ -1,13 +1,12 @@
 // Teleplot server: receives telemetry as UDP packets and relays it to the pages connected through a WebSocket, sends the commands
-// of the pages back to the device that sent the telemetry (UDP), and serves the webapp. Options and messages exchanged with the
-// page: doc/server.md; commands: doc/telecmd.md
+// of the pages back to the device that sent the telemetry (UDP), and serves the webapp. The UDP part is relay.js (also used by the
+// VS Code extension, packages/vscode). Options and messages exchanged with the page: doc/server.md; commands: doc/telecmd.md
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const dgram = require('dgram');
-const { performance } = require('perf_hooks');
 const express = require('express');
 const expressWs = require('express-ws');
+const { createRelay, describeListenError } = require('./relay');
 
 const DEFAULTS = {
     port: 8080,           // Web page and WebSocket
@@ -40,15 +39,7 @@ const ARGUMENTS = [
     ["--read-only", "readOnly", "flag", "", "Refuse the commands of the pages: the devices are only watched"],
 ];
 
-// Commands that Teleplot V1 pages send to the server itself (its serial ports, which this server does not have): not for the device
-const SERVER_COMMANDS = new Set(["listSerialPorts", "connectSerialPort", "disconnectSerialPort", "sendToSerial"]);
-
-const BINARY_MARKER = 0x10; // First byte of a packet of the binary protocol (doc/binaryProtocol.md). Text cannot start with it.
-// Several binary packets in one message are framed like a binary data file (doc/files.md): this header, then each packet after its length (uint32)
-const FILE_MAGIC = Buffer.from([0x54, 0x50, 0x4C, 0x54, 0x0A, 0x01, 0x00, 0x00]);
-
 const MAX_COMMAND_SIZE = 64 * 1024; // Bytes of a message from a page
-const WARNING_INTERVAL = 5000;      // ms between two warnings about the same thing
 
 // Reads the command line. Returns { options } or { error } or { help: true } or { version: true }
 function parseArguments(args) {
@@ -116,27 +107,13 @@ function parseServed(text) {
     return parts ? { url: parts[1], folder: path.resolve(parts[2]) } : { url: "/", folder: path.resolve(text) };
 }
 
-function describeListenError(error, what, port, argument) {
-    if (error.code == "EADDRINUSE") return `Port ${port} (${what}) is already in use: is another Teleplot server running? Choose another one with ${argument}.`;
-    if (error.code == "EACCES") return `Not allowed to use port ${port} (${what}). Choose another one with ${argument}.`;
-    return `Cannot use port ${port} (${what}): ${error.message}`;
-}
-
 // Starts the server. Resolves once it listens with { port, udpPort, www, served, close() }, rejects with an Error to show when it cannot.
 // options: see DEFAULTS, and log (function called with each line to print).
 function startServer(userOptions = {}) {
     const options = { ...DEFAULTS, ...userOptions };
     const log = options.log || console.log;
-    const maxBufferBytes = options.maxBuffer * 1024 * 1024;
-
-    // The same warning is not repeated for a while (a page or a device can cause one per message)
-    const lastWarnings = {};
-    function warn(key, text) {
-        let now = Date.now();
-        if (now - (lastWarnings[key] || -Infinity) < WARNING_INTERVAL) return;
-        lastWarnings[key] = now;
-        log(text);
-    }
+    // UDP, batches and commands (relay.js); this file gives it its pages, the WebSockets
+    const relay = createRelay({ ...options, log });
 
     // ---- Web page and WebSocket
     const app = express();
@@ -169,150 +146,48 @@ function startServer(userOptions = {}) {
     }
 
     app.ws('/', (page) => {
-        page.dropped = 0; // Packets not sent to this page since it was last told (it was too slow)
-        // Tell the page it can send commands back, and who sent what (it will be told of new senders as they come)
-        page.send(JSON.stringify({ hello: { readOnly: options.readOnly, senders: senderTable() } }));
+        relay.addPage(page);
+        page.on('close', () => relay.removePage(page));
         // Without a listener, an invalid frame from one page stops the whole server
         page.on('error', (error) => {
-            warn("page error", `A page was disconnected: ${error.message}`);
+            relay.warn("page error", `A page was disconnected: ${error.message}`);
+            relay.removePage(page);
             page.terminate();
         });
-        page.on('message', (text) => {
-            let message;
-            try { message = JSON.parse(text); }
-            catch (e) { return warn("command json", "Ignored a message from a page: it is not JSON."); }
-            if (message === null || typeof message != "object") return warn("command format", "Ignored a message from a page: not a command.");
-            // A command for the device that sent a telemetry (doc/telecmd.md): to the address its packets came from
-            if (typeof message.write == "string" || typeof message.writeBinary == "string") {
-                if (options.readOnly) return warn("read only", "Refused a command of a page: the server is read-only (--read-only).");
-                let to = senders.list[message.to];
-                if (to === undefined) return warn("command sender", "Ignored a command of a page: it is for a device this server does not know.");
-                let data = typeof message.write == "string" ? Buffer.from(message.write) : Buffer.from(message.writeBinary, "base64");
-                return udp.send(data, to.port, to.address, (error) => {
-                    if (error) warn("command send", `A command could not be sent to ${to.address}:${to.port}: ${error.message}`);
-                });
-            }
-            if (typeof message.cmd != "string" || message.cmd == "") return warn("command format", 'Ignored a message from a page: no "cmd" text in it.');
-            if (SERVER_COMMANDS.has(message.cmd)) return;
-            if (options.readOnly) return warn("read only", "Refused a command of a page: the server is read-only (--read-only).");
-            udp.send(message.cmd, options.cmdPort, options.cmdHost, (error) => {
-                if (error) warn("command send", `A command could not be sent to ${options.cmdHost}:${options.cmdPort}: ${error.message}`);
-            });
-        });
+        page.on('message', (text) => relay.receive(page, text));
     });
-
-    // ---- Telemetry: UDP packets, relayed to the pages
-    const udp = dgram.createSocket('udp4');
-    // A clock that only counts (ms), so that a change of the date of the machine does not move the samples
-    const clock = () => Math.round(performance.now() * 1000) / 1000;
-    let textPackets = [];   // [time it was received, text, sender]
-    let binaryPackets = []; // Buffers
-    let binarySenders = []; // Sender of each of them
-    let someDropped = false; // A page has not been told yet about packets dropped for it
-    // Who sent packets: an index per address and port, given with each packet. Commands of the pages go back there.
-    const senders = { byKey: new Map(), list: [], announced: 0 };
-    const MAX_SENDERS = 1000;
-    function senderOf(info) {
-        let key = `${info.address}:${info.port}`;
-        let index = senders.byKey.get(key);
-        if (index === undefined) {
-            if (senders.list.length >= MAX_SENDERS) { senders.byKey.clear(); senders.list = []; senders.announced = 0; } // (a flood of senders: start again)
-            index = senders.list.length;
-            senders.list.push({ address: info.address, port: info.port, key });
-            senders.byKey.set(key, index);
-        }
-        return index;
-    }
-    function senderTable(from = 0) {
-        let table = {};
-        for (let i = from; i < senders.list.length; i++) table[i] = senders.list[i].key;
-        return table;
-    }
-
-    udp.on('message', (packet, info) => {
-        if (packet.length == 0 || pages.size == 0) return;
-        let sender = senderOf(info);
-        // Only the marker is looked at: a packet of a version of the protocol this server does not know is still relayed, and
-        // the page says what it cannot read
-        if (packet[0] == BINARY_MARKER) { binaryPackets.push(packet); binarySenders.push(sender); }
-        else textPackets.push([clock(), packet.toString(), sender]);
-        if (!(options.batch > 0)) flush();
-    });
-
-    // Sends what was received since the last time, as one text message and one binary message
-    function flush() {
-        let count = textPackets.length + binaryPackets.length;
-        if (count == 0 && !someDropped) return;
-        // Text: each packet with the time it was received, and the time of this message on the same clock. Timestamps the device
-        // did not give are the time of reception: the page works it out from these two, which a batch alone would not tell
-        // New senders, and the senders of the binary packets of the binary message that follows (in its order)
-        let newSenders = senders.announced < senders.list.length ? `,"senders":${JSON.stringify(senderTable(senders.announced))}` : "";
-        senders.announced = senders.list.length;
-        let textStart = `{"time":${clock()}${newSenders}${binarySenders.length ? `,"binary":${JSON.stringify(binarySenders)}` : ""},"packets":${JSON.stringify(textPackets)}`;
-        let binary;
-        if (binaryPackets.length == 1) binary = binaryPackets[0];
-        else if (binaryPackets.length > 1) {
-            let parts = [FILE_MAGIC];
-            for (let packet of binaryPackets) {
-                let length = Buffer.alloc(4);
-                length.writeUInt32LE(packet.length);
-                parts.push(length, packet);
-            }
-            binary = Buffer.concat(parts);
-        }
-        let hasText = textPackets.length > 0 || binarySenders.length > 0 || newSenders !== "";
-        textPackets = [];
-        binaryPackets = [];
-        binarySenders = [];
-        someDropped = false;
-
-        for (let page of pages) {
-            if (page.readyState != 1) continue; // (1 = open)
-            // A page that does not read fast enough would make the data wait here without limit: it loses packets instead, and is told
-            if (page.bufferedAmount > maxBufferBytes) {
-                if (page.dropped == 0) warn("slow page", `A page is too slow to receive the data (more than ${options.maxBuffer} MB waiting): packets are dropped for it.`);
-                page.dropped += count;
-                someDropped = true;
-                continue;
-            }
-            if (hasText || page.dropped) page.send(textStart + (page.dropped ? `,"dropped":${page.dropped}}` : "}"));
-            page.dropped = 0;
-            if (binary) page.send(binary, { binary: true });
-        }
-    }
 
     // ---- Start: both ports, or nothing
     return new Promise((resolve, reject) => {
-        let http, timer, waiting = 2, started = false, stopped = false;
+        let http, udpPort, waiting = 2, started = false, stopped = false;
 
         function close() {
             stopped = true;
-            clearInterval(timer);
             for (let page of pages) page.terminate();
             return Promise.all([
                 new Promise(done => { if (http && http.listening) http.close(done); else done(); }),
-                new Promise(done => { try { udp.close(done); } catch (e) { done(); } }),
+                relay.close(),
             ]);
         }
-        // An error before both ports are open means the server cannot start; after, it is only reported
-        function onError(error, what, port, argument) {
-            if (started) return log(`Error (${what}): ${error.message}`);
+        function failed(message) {
             if (stopped) return;
             close();
-            reject(new Error(describeListenError(error, what, port, argument)));
+            reject(new Error(message));
         }
         function listening() {
             if (stopped) return close(); // the other port failed meanwhile: this one must not stay open
             if (--waiting > 0) return;
             started = true;
-            if (options.batch > 0) timer = setInterval(flush, options.batch);
-            resolve({ port: http.address().port, udpPort: udp.address().port, www, served, close });
+            resolve({ port: http.address().port, udpPort, www, served, close });
         }
 
-        udp.on('error', (error) => onError(error, "telemetry, UDP", options.udpPort, "--udp-port"));
-        udp.bind(options.udpPort, options.udpHost || undefined, listening);
+        relay.listen().then((port) => { udpPort = port; listening(); }, (error) => failed(error.message));
         http = app.listen(options.port, options.host || undefined, listening);
-        http.on('error', (error) => onError(error, "web page and WebSocket", options.port, "--port"));
+        // An error before both ports are open means the server cannot start; after, it is only reported
+        http.on('error', (error) => {
+            if (started) return log(`Error (web page and WebSocket): ${error.message}`);
+            failed(describeListenError(error, "web page and WebSocket", options.port, "--port"));
+        });
     });
 }
 

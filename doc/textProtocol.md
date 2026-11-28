@@ -8,8 +8,8 @@ Where lines go:
 
 - **UDP** port `47269`, to the Teleplot server ([`server.md`](server.md)), which relays them to the page. Several lines can share a packet,
   separated by `\n`.
-- **A serial port** read by the page itself ([`sources.md`](sources.md)): a line starting with `>` is telemetry (what follows the `>` is the line
-  below), any other line is a log line.
+- **A serial port** read by the page itself ([`sources.md`](sources.md)): a line starting with `>` and a name is telemetry (what follows the
+  `>` is the line below; the line holds a `:` or a `|`), any other line is a log line (`>>> `, the prompt of a REPL, is one).
 - **A file** of such lines, opened in the page ([`files.md`](files.md)).
 
 The binary protocol ([`binaryProtocol.md`](binaryProtocol.md)) says the same things, more compactly.

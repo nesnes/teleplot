@@ -110,6 +110,11 @@ TELEPLOT.protocol.META_DATA_TYPES = [
 ];
 TELEPLOT.protocol.isMetaDataType = (dataType) => TELEPLOT.protocol.META_DATA_TYPES.includes(Number(dataType));
 // A name as written in a structure, a stack path or the fields of a line: "%2C" -> "," (the characters that separate fields are written %XX)
+// Is a line read on a serial port telemetry? A board mixes its telemetry with its own text (logs, prompts) on one port: telemetry lines
+// start with ">" (V1), then a name (not a space, not another ">": ">>> " is the prompt of a REPL, "> ready" a text), and hold the
+// ":" of "name:value" or the "|" of a family ("ATTR|...", "3D|..."): ">help" is a text too. doc/sources.md "Serial ports".
+TELEPLOT.protocol.isSerialTelemetry = (line) => /^>[^\s>]/.test(line) && (line.includes(":") || line.includes("|"));
+
 TELEPLOT.protocol.decodeName = (text) => String(text).replace(/%([0-9A-Fa-f]{2})/g, (match, hex) => String.fromCharCode(parseInt(hex, 16)));
 // Shape types that are flat: what a telemetry of these types is drawn in by default is a 2D view
 TELEPLOT.protocol.FLAT_SHAPE_TYPES = [3, 4, 5, 6, 7, 8];

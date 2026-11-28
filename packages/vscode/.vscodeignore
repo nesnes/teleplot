@@ -1,0 +1,15 @@
+# What the VSIX leaves out (build.sh packages this folder)
+tests/**
+build.sh
+test.sh
+.gitignore
+.vscodeignore
+*.vsix
+images/vscode.png
+node_modules/**/*.md
+node_modules/**/*.ts
+node_modules/**/*.map
+node_modules/@serialport/bindings-cpp/src/**
+node_modules/@serialport/bindings-cpp/binding.gyp
+node_modules/@serialport/bindings-cpp/prebuilds/android-*/**
+.vscode/**

@@ -20,10 +20,17 @@ class ConnectionTeleplotServer extends Connection{
         this.writes = false;      // The server said hello: it can send commands back (a V1 server cannot)
         this.readOnly = false;    // It was started with --read-only
         this.__binarySenders = []; // Senders of the packets of the binary messages to come, as the text messages announced them
+        // Given by the host of the page instead of a WebSocket to the server (the VS Code extension, doc/vscode.md): a function
+        // (url) => an object shaped like a WebSocket (send, close, binaryType, onopen / onmessage / onclose / onerror), called for
+        // each try; and the name shown for this source ("" = address:port)
+        this.createSocket = null;
+        this.displayName = "";
+        this.relayedBy = ""; // Who relays the UDP packets, for display: "" = a Teleplot server
+        this.closeReason = ""; // Why the last socket closed, when it said (the reason of its close event)
     }
 
     connect(_address, _port){
-        this.name = _address+":"+_port;
+        this.name = this.displayName || _address+":"+_port;
         this.address = _address;
         this.port = _port;
         this.udp.address = this.address;
@@ -35,9 +42,11 @@ class ConnectionTeleplotServer extends Connection{
         clearTimeout(this.retryTimer);
         if(this.socket) { this.socket.onclose = null; this.socket.close(); } // A try that is replaced must not plan another one
         const secure = typeof location !== "undefined" && location.protocol == "https:"; // (an https page may not open ws://: a server behind an https proxy)
-        this.socket = new WebSocket((secure ? "wss://" : "ws://")+this.address+":"+this.port);
+        const url = (secure ? "wss://" : "ws://")+this.address+":"+this.port;
+        this.socket = this.createSocket ? this.createSocket(url) : new WebSocket(url);
         this.socket.binaryType = "arraybuffer"; // Default is Blob, whose async decoding doesn't guarantee the packets order
         this.socket.onopen = (event) => {
+            this.closeReason = "";
             setTimeout(()=>{
                 this.udp.connected = true;
                 this.connected = true;
@@ -45,6 +54,7 @@ class ConnectionTeleplotServer extends Connection{
             }, 30)
         };
         this.socket.onclose = (event) => {
+            this.closeReason = (event && event.reason) ? String(event.reason) : "";
             this.udp.connected = false;
             this.connected = false;
             for(let input of this.inputs){
@@ -190,8 +200,15 @@ class ConnectionTeleplotServer extends Connection{
 
 
 
-TELEPLOT.connection.addConnectionTeleplotServer = function(address=window.location.hostname, port=window.location.port) {
-    TELEPLOT.connection.connections.push(new ConnectionTeleplotServer());
+// options: { socket: (url) => an object shaped like a WebSocket, used instead of a WebSocket; name: shown instead of address:port;
+// relayedBy: who relays the UDP packets ("VS Code") }. Used by the VS Code extension, whose webview gets the messages of its relay
+// through postMessage (doc/vscode.md)
+TELEPLOT.connection.addConnectionTeleplotServer = function(address=window.location.hostname, port=window.location.port, options={}) {
+    let created = new ConnectionTeleplotServer();
+    if(typeof options.socket === "function") created.createSocket = options.socket;
+    if(options.name) created.displayName = String(options.name);
+    if(options.relayedBy) created.relayedBy = String(options.relayedBy);
+    TELEPLOT.connection.connections.push(created);
     let conn = TELEPLOT.connection.connections[TELEPLOT.connection.connections.length - 1]; // (as the list holds it: reactive when the application made it so)
     conn.connect(address,port);
     return conn;

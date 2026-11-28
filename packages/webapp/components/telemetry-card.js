@@ -27,16 +27,16 @@ const TCARD_TICKS = 60;          // A data type with fewer samples than this is 
 const TCARD_SEGMENTS = 120;      // At most this many pieces in a strip (the longest gaps are kept)
 const TCARD_FOLDS_KEY = "teleplot.cardFolds";
 
-// Cards on display: the one not pinned (peek: {id, x, y}) and the pinned ones ({key, kind: "telemetry" | "legend", id (of the telemetry,
-// of the view), x, y, z}), and the blocks folded for all cards
+// Cards on display: the one not pinned (peek: {id, x, y}) and the pinned ones ({key, kind: "telemetry" | "legend" | "console", id (of the
+// telemetry, of the view, of the serial connection), x, y, z, w, h}), and the blocks folded for all cards
 const tcardState = Vue.reactive({ peek: null, pinned: [], folded: tcardLoadFolds(), z: 1, sheetIndex: 0, nextKey: 1 });
 
 function tcardLoadFolds() {
-    try { const folds = JSON.parse(localStorage.getItem(TCARD_FOLDS_KEY) || "{}"); return folds && typeof folds === "object" ? folds : {}; }
+    try { const folds = JSON.parse(teleplotHost.storage().getItem(TCARD_FOLDS_KEY) || "{}"); return folds && typeof folds === "object" ? folds : {}; }
     catch (e) { return {}; }
 }
 function tcardSaveFolds() {
-    try { localStorage.setItem(TCARD_FOLDS_KEY, JSON.stringify(tcardState.folded)); } catch (e) { /* (a private window: not remembered) */ }
+    try { teleplotHost.storage().setItem(TCARD_FOLDS_KEY, JSON.stringify(tcardState.folded)); } catch (e) { /* (a private window: not remembered) */ }
 }
 
 // ---------------------------------------------------------------------------------------------------------- reading the library
@@ -572,11 +572,21 @@ function tcardPinLegend(viewId, rect) {
     const place = rect ? { x: Math.max(8, Math.min(rect.left, room - width - 8)), y: Math.max(8, rect.top) } : { x: 120, y: 120 };
     _tcardPinWindow("legend", viewId, place);
 }
-function _tcardPinWindow(kind, id, place) {
+// The console of a serial port in a window of its own (serial-console.js), wide, next to where it was (rect); or its window to the front
+function tcardPinConsole(connId, rect) {
+    const width = 640, height = 420, roomX = typeof window !== "undefined" ? window.innerWidth : 1280, roomY = typeof window !== "undefined" ? window.innerHeight : 800;
+    const place = rect ? { x: Math.max(8, Math.min(rect.right + 12, roomX - width - 8)), y: Math.max(8, Math.min(rect.top - 40, roomY - height - 8)) } : { x: 120, y: 120 };
+    _tcardPinWindow("console", connId, place, { w: Math.min(width, roomX - 16), h: Math.min(height, roomY - 16) });
+}
+function tcardUnpinConsole(connId) {
+    const card = tcardState.pinned.find((c) => c.kind === "console" && c.id === connId);
+    if (card) tcardUnpin(card.key);
+}
+function _tcardPinWindow(kind, id, place, size = {}) {
     const existing = tcardState.pinned.find((card) => card.kind === kind && card.id === id);
     if (existing) { existing.z = ++tcardState.z; tcardState.sheetIndex = tcardState.pinned.indexOf(existing); return; }
     while (tcardState.pinned.some((card) => Math.abs(card.x - place.x) < 8 && Math.abs(card.y - place.y) < 8)) place = { x: place.x + 24, y: place.y + 24 }; // (cascade)
-    tcardState.pinned.push({ key: tcardState.nextKey++, kind, id, x: place.x, y: place.y, z: ++tcardState.z });
+    tcardState.pinned.push({ key: tcardState.nextKey++, kind, id, x: place.x, y: place.y, z: ++tcardState.z, w: size.w, h: size.h });
     tcardState.sheetIndex = tcardState.pinned.length - 1;
 }
 function tcardUnpin(key) {
@@ -643,6 +653,7 @@ function initComponent_telemetry_cards(vue) {
                         </div>
                         <div class="tcard-body">
                             <tcard-legend v-if="card.kind == 'legend'" :view-id="card.id" :model="models[card.key]"></tcard-legend>
+                            <serial-console v-else-if="card.kind == 'console'" :conn-id="card.id" place="window"></serial-console>
                             <tcard-content v-else :model="models[card.key]" :folded="folded" @fold="fold" @show="showView"></tcard-content>
                         </div>
                     </template>
@@ -676,6 +687,7 @@ function initComponent_telemetry_cards(vue) {
                         <span class="tcard-name">{{models[tcardState.pinned[sheetCard].key].name}}</span>
                     </div>
                     <tcard-legend v-if="tcardState.pinned[sheetCard].kind == 'legend'" :key="tcardState.pinned[sheetCard].key" :view-id="tcardState.pinned[sheetCard].id" :model="models[tcardState.pinned[sheetCard].key]"></tcard-legend>
+                    <serial-console v-else-if="tcardState.pinned[sheetCard].kind == 'console'" :key="tcardState.pinned[sheetCard].key" :conn-id="tcardState.pinned[sheetCard].id" place="window"></serial-console>
                     <tcard-content v-else :model="models[tcardState.pinned[sheetCard].key]" :folded="folded" @fold="fold" @show="showView"></tcard-content>
                 </div>
             </div>
@@ -759,6 +771,7 @@ function initComponent_telemetry_cards(vue) {
         .tcard-x { font: inherit; border: none; background: none; color: var(--color-text-muted); cursor: pointer; padding: 0 0.2rem; font-size: 0.9rem; }
         .tcard-x:hover { color: var(--color-text); }
         .tcard-body { overflow-y: auto; scrollbar-width: thin; padding: 0 0.75rem 0.4rem; min-height: 0; }
+        .tcard-body:has(> .sc-window) { display: flex; flex-direction: column; flex: 1; overflow: visible; padding-top: 0.4rem; } /* A console fills its window */
         .tcard:not(.tcard-sheet) { max-height: calc(100vh - 16px); }
         .tcard-content { display: flex; flex-direction: column; }
         .tcard-who { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; padding: 0.45rem 0 0.1rem; }
@@ -925,6 +938,12 @@ function initComponent_telemetry_cards(vue) {
                 const time = tcardTimeShown(T, dashboard ? dashboard.getGroupName() : undefined);
                 const models = {};
                 for (const card of cards) {
+                    if (card.kind === "console") {
+                        const conn = T.connection.connections.find((c) => c.id === card.id);
+                        if (!conn) { tcardUnpin(card.key); continue; } // (its source was removed)
+                        models[card.key] = Vue.markRaw({ kind: "console", name: conn.name, badge: "SERIAL", types: [], sub: conn.name });
+                        continue;
+                    }
                     if (card.kind === "legend") {
                         const view = T.view.views.find((v) => v.id === card.id);
                         if (!view) { tcardUnpin(card.key); continue; } // (its view was removed: its list goes)

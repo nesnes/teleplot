@@ -9,10 +9,12 @@ The library is copied in [`libs/teleplot-js.js`](libs/teleplot-js.js) by its `bu
 | Files | What | Documentation |
 | --- | --- | --- |
 | `index.html`, `main.js`, [`css/`](css/) | the page, its layout and its state (`ctx`) | [webapp-layout.md](../../doc/webapp-layout.md) |
+| [`host.js`](host.js) | what depends on where the page runs (`teleplotHost`): a browser, or VS Code, which replaces saving and opening files, settings, the clipboard, the theme, the first connection | [vscode.md](../../doc/vscode.md) |
 | [`components/top-menu.js`](components/top-menu.js) | the top menu and the data menu | [top-menu.md](../../doc/top-menu.md) |
 | [`components/welcome.js`](components/welcome.js) | what the page shows until data comes | [webapp-layout.md](../../doc/webapp-layout.md) "Welcome" |
 | [`components/panel-telemetries.js`](components/panel-telemetries.js) | the telemetries received, to drag on dashboards | |
 | [`components/panel-sources.js`](components/panel-sources.js) | sources, serial console, commands per device | [sources.md](../../doc/sources.md) |
+| [`components/serial-console.js`](components/serial-console.js) | the console of a serial port: colors, folds, search, keys mode, reset, a window of its own | [sources.md](../../doc/sources.md) "The console" |
 | [`components/panel-help.js`](components/panel-help.js) | the Help: a gallery of what can be displayed, and the reference of the text protocol | [webapp-layout.md](../../doc/webapp-layout.md) "Help panel" |
 | [`components/help-reference.js`](components/help-reference.js), [`tools/reference-md.js`](tools/reference-md.js) | the Reference tab of the Help: what every value does, in every language; writes [doc/reference.md](../../doc/reference.md) | [webapp-layout.md](../../doc/webapp-layout.md) "Help panel" |
 | [`components/panel-export.js`](components/panel-export.js) | export and import of data and dashboards | [files.md](../../doc/files.md) "In the webapp" |

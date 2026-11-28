@@ -40,14 +40,7 @@ function dashboardFileName(name) {
     return (String(name).replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").trim() || "dashboard") + ".teleplot.txt"; // The extension of text files: lines of the text protocol, here DASH lines only
 }
 function exportDashboardFile(TP, dashboard) {
-    const url = URL.createObjectURL(new Blob([TP.dashboards.exportText(dashboard.name) + "\n"], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = dashboardFileName(dashboard.name);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    teleplotHost.saveFile([TP.dashboards.exportText(dashboard.name) + "\n"], dashboardFileName(dashboard.name), "text/plain"); // (host.js)
 }
 function initComponent_top_menu(vue) {
     let name = "top-menu";
@@ -103,7 +96,7 @@ function initComponent_top_menu(vue) {
                                 <button class="tm-new" role="menuitem" @click="newDashboard();">
                                     <i class="icofont-plus"></i> New dashboard
                                 </button>
-                                <button class="tm-new tm-import" role="menuitem" title="Opens a file in the Import panel: it says what the file holds (dashboards, data) and lets you choose what to take" @click="$refs.importFile.click();">
+                                <button class="tm-new tm-import" role="menuitem" title="Opens a file in the Import panel: it says what the file holds (dashboards, data) and lets you choose what to take" @click="chooseImport();">
                                     <i class="icofont-upload"></i> Import…
                                 </button>
                                 <input ref="importFile" type="file" multiple hidden @change="importDashboards($event);">
@@ -1173,10 +1166,14 @@ function initComponent_top_menu(vue) {
                 exportDashboardFile(this.TP, dashboard);
             },
             // A file picked here goes to the Import panel (panel-export.js), like a file dropped on the page: one place to open files
+            chooseImport() { chooseFiles(this.$refs.importFile, (files) => this.importFiles(files)); },
             importDashboards(event) {
                 const input = event.target;
-                if (input.files.length) { this.ctx.droppedFiles = Vue.markRaw(Array.from(input.files)); this.ctx.exportOpen = true; this.ctx.topPanel = ""; }
+                this.importFiles(input.files);
                 input.value = ""; // The same file can be picked again
+            },
+            importFiles(files) {
+                if (files.length) { this.ctx.droppedFiles = Vue.markRaw(Array.from(files)); this.ctx.exportOpen = true; this.ctx.topPanel = ""; }
             },
             toggleCommands(event) {
                 this.release(event);
@@ -1234,11 +1231,11 @@ function initComponent_top_menu(vue) {
             setPolicy(policy) { this.TP.state.memoryPolicy = policy; this.saveDataSettings(); },
             saveDataSettings() {
                 const state = this.TP.state;
-                try { localStorage.setItem(DATA_SETTINGS_KEY, JSON.stringify({ window: state.dataTimeout, limit: state.memoryLimit, policy: state.memoryPolicy })); } catch (e) { /* (private browsing...: not remembered) */ }
+                try { teleplotHost.storage().setItem(DATA_SETTINGS_KEY, JSON.stringify({ window: state.dataTimeout, limit: state.memoryLimit, policy: state.memoryPolicy })); } catch (e) { /* (private browsing...: not remembered) */ }
             },
             restoreDataSettings() {
                 let saved;
-                try { saved = JSON.parse(localStorage.getItem(DATA_SETTINGS_KEY) || "null"); } catch (e) { return; }
+                try { saved = JSON.parse(teleplotHost.storage().getItem(DATA_SETTINGS_KEY) || "null"); } catch (e) { return; }
                 if (!saved || typeof saved != "object") return;
                 const state = Vue.toRaw(this.TP).state;
                 if (typeof saved.window == "number" && saved.window >= 0) state.dataTimeout = saved.window;

@@ -20,8 +20,8 @@ and behavior trees, positions on a map, shapes, point clouds and cameras in 3D, 
 on screen; arrange dashboards by hand or from your code; keep the data in files; drive your robot from the page.
 
 **Teleplot V2** (this branch, beta) is a rework of the library, the web application and the server, with a much faster display and
-compatible with everything V1 programs send. **Teleplot V1** is online at [teleplot.fr](https://teleplot.fr) and as a
-[VS Code extension](vscode/README.md): see "Teleplot V1" at the end.
+compatible with everything V1 programs send. **Teleplot V1** is online at [teleplot.fr](https://teleplot.fr) and in the VS Code
+extension 1.x ([vscode/](vscode/README.md)): see "Teleplot V1" at the end. The VS Code extension 2.0 is V2: see "In VS Code" below.
 
 ## Start
 
@@ -32,6 +32,7 @@ Each [release](https://github.com/nesnes/teleplot/releases) of V2 comes with:
 - `teleplot-server.zip`: the same as sources, for Node.js (`npm ci && node main.js`).
 - `teleplot-webapp.zip`: the web application alone, static files to serve.
 - `teleplot-js.js`: the library alone, one file to include in your own page.
+- `teleplot-<version>.vsix`: the VS Code extension (see below).
 
 The executables are not signed with a paid certificate, so the system asks before running one that was downloaded with a browser:
 
@@ -49,6 +50,12 @@ node main.js
 ```
 
 Then open http://127.0.0.1:8080. Options (ports, who can connect, other folders to serve): [doc/server.md](doc/server.md).
+
+### In VS Code
+
+The extension Teleplot (`alexnesnes.teleplot`, 2.0: V2) runs the same page in a VS Code tab: click **Teleplot** in the status bar.
+It receives UDP on port `47269` itself and reads serial ports (**Teleplot: Read a serial port**), with no server and no browser;
+`.teleplot` files open from the Explorer. [packages/vscode](packages/vscode/README.md), how it works: [doc/vscode.md](doc/vscode.md).
 
 No device yet? Start the robot sample from the welcome screen, or open the **Help** panel: a gallery of everything Teleplot can
 display, each with the lines that make it, in your language, and a Send button to try them.
@@ -135,8 +142,8 @@ int main()
 
 ### Serial port (Arduino, ESP32...)
 
-Teleplot reads a serial port directly from the browser (Chrome, Edge or Opera on a computer): in the Sources panel, "Add a source",
-"Serial port", choose the baud rate and the port. No server is needed. A line starting with `>` is telemetry, every other line is a
+Teleplot reads a serial port directly from the browser (Chrome, Edge or Opera on a computer) or in VS Code: in the Sources panel,
+"Add a source", "Serial port", choose the baud rate and the port. No server is needed. A line starting with `>` and a name is telemetry, every other line is a
 log line:
 
 ```cpp
@@ -223,17 +230,18 @@ All the documentation: [doc/](doc/README.md).
 | [packages/teleplot-js](packages/teleplot-js/README.md) | The library: ingestion, storage and views; one file to include in a page |
 | [packages/webapp](packages/webapp/README.md) | The web application, built on the library |
 | [packages/server](packages/server/README.md) | The server: UDP to WebSocket, commands back, serves the webapp |
+| [packages/vscode](packages/vscode/README.md) | The VS Code extension: the webapp in a tab, UDP and serial ports through VS Code |
 | [clients](clients/README.md) | Client libraries and samples: C++, Arduino, Python, bash |
 | [doc](doc/README.md) | Documentation of the protocols and of every feature |
 | [`server/`](server/), [`vscode/`](vscode/), [`images/`](images/) | Teleplot V1, kept for reference |
 
-Tests: `./test.sh` in [`packages/teleplot-js`](packages/teleplot-js/), [`packages/webapp`](packages/webapp/), [`packages/server`](packages/server/), [`clients/cpp`](clients/cpp/), [`clients/arduino/Teleplot`](clients/arduino/Teleplot/) and
+Tests: `./test.sh` in [`packages/teleplot-js`](packages/teleplot-js/), [`packages/webapp`](packages/webapp/), [`packages/server`](packages/server/), [`packages/vscode`](packages/vscode/), [`clients/cpp`](clients/cpp/), [`clients/arduino/Teleplot`](clients/arduino/Teleplot/) and
 [`clients/python`](clients/python/). The CI ([`.github/workflows/teleplot-v2.yml`](.github/workflows/teleplot-v2.yml)) runs them and builds the release files; a tag
 `v2*` publishes them.
 
 ## Teleplot V1
 
-V1 is the version online at [teleplot.fr](https://teleplot.fr) and in the VS Code extension ([vscode/](vscode/README.md)). Its server
+V1 is the version online at [teleplot.fr](https://teleplot.fr) and in the VS Code extension 1.x ([vscode/](vscode/README.md)). Its server
 is in `server/`:
 
 ```bash

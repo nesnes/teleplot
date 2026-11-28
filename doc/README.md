@@ -37,6 +37,7 @@ Back to the project: [README](../README.md).
 | [webapp-layout.md](webapp-layout.md) | Docks, welcome screen, Help panel, motion |
 | [top-menu.md](top-menu.md) | The top menu, the data menu (data window, memory), shortcuts |
 | [touch.md](touch.md) | Phones and touch: panels as sheets, the top menu when narrow, press then drag, two fingers on the views, held = hover |
+| [vscode.md](vscode.md) | The VS Code extension (V2): the webapp in a webview, UDP and serial ports through the extension, files, tests, release |
 
 ## Inside
 
@@ -46,6 +47,7 @@ Back to the project: [README](../README.md).
 | [packages/teleplot-js](../packages/teleplot-js/README.md) | The library: build, sources, demo pages, tests ([tests/README.md](../packages/teleplot-js/tests/README.md)) |
 | [packages/webapp](../packages/webapp/README.md) | The web application: components, tests |
 | [packages/server](../packages/server/README.md) | The server package: run, tests, executables |
+| [packages/vscode](../packages/vscode/README.md) | The VS Code extension: build, tests, the Marketplace page |
 | [clients](../clients/README.md) | Client libraries and samples per language |
 
 Pictures used by the README: [images/](images/).

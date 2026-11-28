@@ -103,6 +103,11 @@ The server does not wait for a page. When more than `--max-buffer` is waiting to
 
 [`packages/server/test.sh`](../packages/server/test.sh) (needs `npm ci`): starts real servers on free ports and talks to them with UDP packets and WebSocket clients (`tests/server.test.js`). `main.js` exports `startServer(options)` (options named as in `DEFAULTS`, resolves with `{port, udpPort, www, served, close()}`), `parseArguments`, `parseServed`, `isOriginAllowed`.
 
+The UDP part (packets, batches, senders, slow pages, commands back) is [`relay.js`](../packages/server/relay.js): `createRelay(options)` with
+`listen()`, `close()`, `addPage(page)`, `removePage(page)`, `receive(page, text)`. A page is any object with `send(data, {binary})`,
+`readyState` and `bufferedAmount`: `main.js` gives it its WebSockets, the VS Code extension its webview ([vscode.md](vscode.md)).
+`tests/relay.test.js` runs it with pages that are not WebSockets.
+
 ---
 
 [All documentation](README.md) · [Teleplot](../README.md)

@@ -1978,8 +1978,8 @@ function initComponent_panel_help(vue) {
     }
 
     const SENDER_KEY = "teleplot.help.sender", TAB_KEY = "teleplot.help.tab";
-    const rememberedTab = () => { try { return localStorage.getItem(TAB_KEY); } catch (e) { return null; } };
-    const remembered = () => { try { return localStorage.getItem(SENDER_KEY); } catch (e) { return null; } };
+    const rememberedTab = () => { try { return teleplotHost.storage().getItem(TAB_KEY); } catch (e) { return null; } };
+    const remembered = () => { try { return teleplotHost.storage().getItem(SENDER_KEY); } catch (e) { return null; } };
     const pictures = {}; // SVG of a picture, by kind (drawn once)
     const partsCache = new Map(); // Parts of a message, by message
     const byId = (list) => Object.fromEntries(list.map((item) => [item.id, item]));
@@ -2110,7 +2110,7 @@ function initComponent_panel_help(vue) {
             setTab(tab) {
                 if (tab == this.tab) { if (tab == "reference" && this.refThing && !this.query.trim()) this.refBack(); return; }
                 this.tab = tab; this.hover = null; this.scrolled = false; this.top();
-                try { localStorage.setItem(TAB_KEY, tab); } catch (e) { /* (not remembered) */ }
+                try { teleplotHost.storage().setItem(TAB_KEY, tab); } catch (e) { /* (not remembered) */ }
             },
             // The Reference: a page, with a row opened (from a search, the matrix, a link)
             refOptions() { return this._refOptions || (this._refOptions = refOptionRows(Vue.toRaw(this.TP))); },
@@ -2147,7 +2147,7 @@ function initComponent_panel_help(vue) {
             stopSample() { stopSampleData(this.ctx); },
             setSender(id) {
                 this.sender = id;
-                try { localStorage.setItem(SENDER_KEY, id); } catch (e) { /* (private browsing...: not remembered) */ }
+                try { teleplotHost.storage().setItem(SENDER_KEY, id); } catch (e) { /* (private browsing...: not remembered) */ }
             },
             codeOf(example) { return example.from == "page" ? example.code : (this.varied[example.code] || example.code); }, // (with {now}; what the page sends is never nudged by a Send)
             shown(example) { return helpFill(this.codeOf(example), this.now); },

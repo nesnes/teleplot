@@ -27,6 +27,34 @@ test('connects a WebSocket with ordered binary messages', () => {
     assert.equal(conn.connected, false);
 });
 
+test('a host can give the connection its socket (the VS Code extension): used for each try, named as the host says', () => {
+    const T = loadTeleplot();
+    const made = [];
+    const socket = (url) => { const s = { url, sent: [], send(d) { this.sent.push(d); }, close() { this.closed = true; } }; made.push(s); return s; };
+    const before = FakeWebSocket.instances.length;
+    const conn = T.connection.addConnectionTeleplotServer('vscode', 0, { socket, name: 'VS Code', relayedBy: 'VS Code' });
+    assert.equal(FakeWebSocket.instances.length, before, 'no WebSocket');
+    assert.equal(made.length, 1);
+    assert.equal(made[0].binaryType, 'arraybuffer');
+    assert.equal(conn.name, 'VS Code');
+    assert.equal(conn.relayedBy, 'VS Code');
+    made[0].onopen();
+    T.__timers.run();
+    assert.equal(conn.connected, true);
+    made[0].onmessage({ data: JSON.stringify({ hello: { readOnly: false, senders: { 0: '127.0.0.1:5000' } } }) });
+    made[0].onmessage({ data: JSON.stringify({ time: 10, packets: [[9, 'a:1', 0]] }) });
+    assert.deepEqual(T.datastore.getTelemetry('a').data[20].data[0], [1]);
+    // Lost: the next try asks the host again, and keeps the name; why it closed is kept until it opens again
+    made[0].onclose({ reason: 'UDP port 47269 is used by another program' });
+    assert.equal(conn.connected, false);
+    assert.equal(conn.closeReason, 'UDP port 47269 is used by another program');
+    T.__timers.run();
+    assert.equal(made.length, 2);
+    assert.equal(conn.name, 'VS Code');
+    made[1].onopen();
+    assert.equal(conn.closeReason, '');
+});
+
 test('once open: connected, and nothing is sent to the server (what a page sends is a command for the device)', () => {
     const { T, conn, ws } = connect();
     ws.onopen();

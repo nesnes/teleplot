@@ -1,0 +1,6 @@
+# Copied in by build.sh
+webapp/
+server/
+LICENSE.txt
+node_modules/
+*.vsix
