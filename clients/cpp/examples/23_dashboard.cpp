@@ -7,7 +7,7 @@
 int main() {
     Teleplot& tp = Teleplot::instance();
     tp.dashboard("DASH|Robot:row\n"
-                 "DASH|Robot/Motion:chart:speed,accel|w=2\n"
+                 "DASH|Robot/Motion:chart:speed,accel|w=4\n"
                  "DASH|Robot/State:values:battery,mode\n"
                  "DASH|Robot/Heat:chart|follow=heat");
     tp.telemetry("temperature").label("heat");  // its group: the view Heat follows it

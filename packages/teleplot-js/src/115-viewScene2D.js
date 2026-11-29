@@ -25,7 +25,7 @@ class ViewScene2D extends ViewScene3D {
         this.supportedLabel = "2D or 3D";
         this.options.axisRight = "x"; // The axis of the scene that points to the right of the view, and the one that points up:
         this.options.axisUp = "y";    // "x", "y", "z", or "-x", "-y", "-z" for their opposite
-        this.layout.width = 2;
+        this.layout.width = 4;
         this.layout.height = 6;
         // What part of the scene is on screen: center (in the plane of the view) and pixels per unit. Raw: it changes on every drag.
         this.camera2D = TELEPLOT.Vue.markRaw({ u: 0, v: 0, scale: 50, userMoved: false, content: undefined, framed: undefined });

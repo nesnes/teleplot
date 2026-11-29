@@ -30,9 +30,10 @@
 function initDashboardEditor(TP) {
     const E = {};
 
-    E.WIDTH_MIN = 1;  E.WIDTH_MAX = 12; // Width: weight among siblings (flex-grow) in a row, number of columns in a grid
+    E.WIDTH_MIN = 1;  E.WIDTH_MAX = 24; // Width: weight among siblings (flex-grow) in a row, number of columns in a grid (a chart takes 4)
+    E.WEIGHT_MIN = 0.1;                 // Smallest weight (one decimal: what a splitter gives)
     E.NEW_VIEW_HEIGHT = 6;
-    E.HEIGHT_MIN = 0; E.HEIGHT_MAX = 12; // Height step: minimum height of 4*h em
+    E.HEIGHT_MIN = 0; E.HEIGHT_MAX = Infinity; // Height step: minimum height of 4*h em, no limit (a view can fill the screen, or more)
     E.DRAG_THRESHOLD = 6;               // px before a pill press becomes a drag
 
     // Reactive: applications bind their panels on it
@@ -145,21 +146,29 @@ function initDashboardEditor(TP) {
 
     E.clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
+    // A width in a grid is a whole number of columns; a weight in a row or a column has one decimal (a splitter dragged between two views
+    // shares their total: components/view-resize.js), down to WEIGHT_MIN
     E.setSize = function(viewId, dimension, value) {
         let view = TP.view.getView(viewId);
         if (!view || same(view, E.getRoot())) return false;
-        value = Math.round(Number(value));
+        value = Number(value);
         if (!Number.isFinite(value)) return false;
-        if (dimension === "width") view.layout.width = E.clamp(value, E.WIDTH_MIN, E.WIDTH_MAX);
-        else if (dimension === "height") view.layout.height = E.clamp(value, E.HEIGHT_MIN, E.HEIGHT_MAX);
+        if (dimension === "width") {
+            let weight = !E.isGrid(E.getParent(view));
+            view.layout.width = weight ? E.clamp(Math.round(value * 10) / 10, E.WEIGHT_MIN, E.WIDTH_MAX) : E.clamp(Math.round(value), E.WIDTH_MIN, E.WIDTH_MAX);
+        }
+        else if (dimension === "height") view.layout.height = E.clamp(Math.round(value), E.HEIGHT_MIN, E.HEIGHT_MAX);
         else return false;
         return true;
     };
 
+    // The steppers and the arrows never take a width below WIDTH_MIN (a weight a splitter made smaller stays as it is)
     E.resize = function(viewId, dimension, delta) {
         let view = TP.view.getView(viewId);
         if (!view || (dimension !== "width" && dimension !== "height")) return false;
-        return E.setSize(viewId, dimension, view.layout[dimension] + delta);
+        let value = view.layout[dimension] + delta;
+        if (dimension === "width" && delta < 0) value = Math.max(value, Math.min(view.layout.width, E.WIDTH_MIN));
+        return E.setSize(viewId, dimension, value);
     };
 
     E.isGrid = (view) => !!view && view.layout !== undefined && view.layout.type === "grid";

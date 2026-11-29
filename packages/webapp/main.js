@@ -176,7 +176,8 @@ var app = Vue.createApp({
         initTeleplot(this.TP);
         this.editor = initDashboardEditor(this.TP);
         initTouchTips(this.editor); // A finger held on something shows its tooltip (there is no hover)
-        setInterval(()=>this.editor.refresh(), 100); // Edit chrome follows the views as they appear, resize or move
+        this.viewResize = initViewResize(this.TP, this.editor); // Corner handles and splitters to resize views with the pointer
+        setInterval(()=>{ this.editor.refresh(); this.viewResize.refresh(); }, 100); // Edit chrome and handles follow the views as they appear, resize or move
         // Display new telemetries automatically, and show the dashboard that gets created for them
         this.TP.dashboards.enableAutoDashboard("Live", (dashboard)=>{
             if (!this.ctx.activeDashboard) this.ctx.activeDashboard = dashboard;

@@ -31,7 +31,7 @@ class ViewGraph extends ViewTelemetries {
         this.options.trail = true;  // The recent path, under the drawing
         this.options.events = true; // The events of the edges
         this.options.kinds = true;  // The kinds of the nodes
-        this.layout.width = 2;
+        this.layout.width = 4;
         this.layout.height = 3;
         // What is drawn (raw: read on every draw)
         this.drawn = TELEPLOT.Vue.markRaw({ model: undefined, layout: undefined, layoutKey: "", trail: [] });

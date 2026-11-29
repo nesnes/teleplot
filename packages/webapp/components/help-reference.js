@@ -182,10 +182,10 @@ refRow("answer", "the answer", "ACK|name#id:run | ok[:result] | err:why", "retur
 
 // Dashboards
 refRow("dash", "a DASH| line", "DASH|dashboard/…/view:type:telemetries|option=value", "tp.dashboard(\"DASH|…\")", "", "One line per view, addressed by its path: missing layouts are created. Lines can come in any order and again: a line only does something when it changed.", "the last name is the title of the view; #1 is a name without title",
-    { ex: refEx("DASH|Robot/Motion:chart:speed,accel|w=4|h=3", "tp.dashboard(\"DASH|Robot/Motion:chart:speed,accel|w=4|h=3\");") });
+    { ex: refEx("DASH|Robot/Motion:chart:speed,accel|w=8|h=3", "tp.dashboard(\"DASH|Robot/Motion:chart:speed,accel|w=8|h=3\");") });
 refRow("dashType", "type", ":chart", "", "what suits its first telemetry", "What it is.", "chart, values, log, timeline, graph, 2d, 3d, image, joystick; row, column, grid, stack (layouts); none removes it", { call: null });
 refRow("dashTelemetries", "telemetries", ":speed,accel", "", "none", "What it shows, by name: they do not have to exist yet.", "names separated by commas", { call: null });
-refRow("w", "width", "|w=4", "", "2 (a chart), 1 (values)", "Columns of a grid, a share of a row.", "a whole number", { call: null });
+refRow("w", "width", "|w=8", "", "4 (a chart), 2 (values)", "Columns of a grid, a share of a row.", "a whole number in a grid, one decimal in a row", { call: null });
 refRow("h", "height", "|h=3", "", "what it needs", "Steps of 4 em (a share of a column).", "a whole number", { call: null });
 refRow("dashTitle", "title", "|title=…", "", "the last name of the path", "The text in the corner.", "title= empty: none", { call: null });
 refRow("time.group", "time group", "|time=Live", "", "inherit", "Views of a group zoom and point at the same time; another group stays on its own.", "inherit, dashboard, or a name shared by the views that zoom together", { call: null,
@@ -195,7 +195,7 @@ refRow("follow", "follows groups", "|follow=motors", "", "none", "The view takes
 refRow("justify", "justify", "|justify=start", "", "start", "Of a row or a column: where its views go along it.", "start, center, end, space-between, space-around", { call: null });
 refRow("align", "align", "|align=stretch", "", "stretch (start in the editor)", "Of a row or a column: where its views go across it.", "start, center, end, stretch", { call: null });
 refRow("gap", "gap", "|gap=1", "", "1", "Of a layout: the space between its views.", "in em", { call: null });
-refRow("columnWidth", "column width", "|columnWidth=16", "", "16", "Of a grid: the minimum width of a column; the number of columns follows the width.", "in em, 8 to 40", { call: null });
+refRow("columnWidth", "column width", "|columnWidth=8", "", "8", "Of a grid: the minimum width of a column; the number of columns follows the width.", "in em, 4 to 20", { call: null });
 refRow("appearance", "appearance", "|appearance=flat", "", "card at the top", "Of a layout: views as cards, flat (hairlines, no gap), or as the layout around.", "card, flat, inherit", { call: null });
 refRow("accent", "top color", "|accent=off", "", "on at the top", "Of a layout: the colored line on top of its views.", "on, off, inherit", { call: null });
 refRow("dashAlone", "the dashboard alone", "DASH|dashboard:type", "", "grid", "Its top layout.", "row, column, grid, stack", { call: null });

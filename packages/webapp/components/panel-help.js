@@ -571,7 +571,7 @@ const HELP_TILES = [
           ["%XX", "In names and values, % / : , | = and line breaks are written %XX."],
       ],
       examples: [
-        { title: "A chart", lib: "tp.dashboard(\"DASH|Robot/Power:chart:voltage|w=4|h=3\");", code: "DASH|Robot/Power:chart:voltage|w=4|h=3", note: "Power, in the dashboard Robot, 4 columns wide and 3 high.", expect: { dashboard: "Robot" } },
+        { title: "A chart", lib: "tp.dashboard(\"DASH|Robot/Power:chart:voltage|w=8|h=3\");", code: "DASH|Robot/Power:chart:voltage|w=8|h=3", note: "Power, in the dashboard Robot, 8 columns wide (twice a chart) and 3 high.", expect: { dashboard: "Robot" } },
         { title: "Its data", lib: "tp.update(\"voltage\", 12.1);", code: "voltage:12.1", note: "A number for it.", expect: { name: "voltage", type: "number" } },
         { title: "A log in a layout", lib: "tp.dashboard(\"DASH|Robot/side/Events:log:events|maxLines=50\");", code: "DASH|Robot/side/Events:log:events|maxLines=50", note: "The layout side is created on the way.", expect: { dashboard: "Robot" } },
         { title: "Its data", lib: "tp.log(\"events\", \"Started\");", code: "events:Started|log", cycle: ["events:Docked|log", "events:Charging|log"], note: "A log line for it.", expect: { name: "events", type: "text", logText: true } },

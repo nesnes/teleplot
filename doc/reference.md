@@ -571,7 +571,7 @@ Drag: zoom (the views of its time group follow) · double click: back to live ·
 | thresholds | `\|thresholds=` | `\|thresholds=` | `\|thresholds=` | fit | In view: the scale includes the limits; If in view: drawn when the scale reaches them; Hidden. Values: fit (In view), show (If in view), hide (Hidden). |
 | scale | `\|scale=` | `\|scale=` | `\|scale=` | auto | Auto: the scale fits what is drawn; Range: the range of the telemetries (ATTR min max). Values: auto (Auto), range (Range). |
 | moments | `\|moments=` | `\|moments=` | `\|moments=` | show | Moments while the time is not live: a thin line under a chart, a mark beside the lines of a log. Values: show (Shown), hide (Hidden). |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -597,7 +597,7 @@ With CMD on, a setting is changed in place: drag its bar or type a value.
 | telemetry names | `\|displayTelemetryName=` | `\|displayTelemetryName=` | `\|displayTelemetryName=` | true | The name of each telemetry is written. Values: true or false. |
 | telemetry colors | `\|displayTelemetryColor=` | `\|displayTelemetryColor=` | `\|displayTelemetryColor=` | true | The color of each telemetry is shown. Values: true or false. |
 | range labels | `\|displayScale=` | `\|displayScale=` | `\|displayScale=` | true | The ends of the range and the names of the limits under the bar. Values: true or false. |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -620,7 +620,7 @@ Follows the time of its group: pointing at a chart shows the line of that moment
 | telemetry colors | `\|displayTelemetryColor=` | `\|displayTelemetryColor=` | `\|displayTelemetryColor=` | true | The color of each telemetry is shown. Values: true or false. |
 | max lines | `\|maxLines=` | `\|maxLines=` | `\|maxLines=` | 500 | The lines kept on screen (the data window keeps the samples). Values: from 10 to 100000. |
 | moments | `\|moments=` | `\|moments=` | `\|moments=` | show | Moments while the time is not live: a thin line under a chart, a mark beside the lines of a log. Values: show (Shown), hide (Hidden). |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -642,7 +642,7 @@ Drag: zoom (its time group follows) · double click: back to live · point at a 
 | telemetry names | `\|displayTelemetryName=` | `\|displayTelemetryName=` | `\|displayTelemetryName=` | true | The name of each telemetry is written. Values: true or false. |
 | stack rows | `\|stackDepth=` | `\|stackDepth=` | `\|stackDepth=` | 4 | Levels of a stack drawn as full rows; deeper ones get thinner rows (0: no limit). Values: from 0 to 64. |
 | numbers | `\|numbers=` | `\|numbers=` | `\|numbers=` | auto | Auto: a number is a line (bands when it has limits); As text: its values as states. Values: auto (Auto), text (As text). |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -664,7 +664,7 @@ Drag: move · wheel: zoom · double click: fit.
 | recent path | `\|trail=` | `\|trail=` | `\|trail=` | true | The recent path is drawn: where it went before reaching the current state. Values: true or false. |
 | events on edges | `\|events=` | `\|events=` | `\|events=` | true | The events of the transitions are written on them. Values: true or false. |
 | kinds | `\|kinds=` | `\|kinds=` | `\|kinds=` | true | The kinds of the nodes (#kind) are written above them. Values: true or false. |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -697,7 +697,7 @@ Drag: move · wheel: zoom · double click: fit · with CMD on, a writable pose i
 | clouds drawn together | `\|cloudCount=` | `\|cloudCount=` | `\|cloudCount=` | 1 | Clouds drawn together: the latest and the ones before it. Values: from 1 to 500. |
 | time between them (s) | `\|cloudInterval=` | `\|cloudInterval=` | `\|cloudInterval=` | 0 | Time between the clouds drawn together (0: the ones that came). Values: from 0 to 3600. |
 | points of a depth map (max) | `\|depthPoints=` | `\|depthPoints=` | `\|depthPoints=` | 250000 | Most points drawn from a depth map (it is thinned to that). Values: from 1000 to 4000000. |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -728,7 +728,7 @@ Drag: turn · right drag: move · wheel: zoom.
 | clouds drawn together | `\|cloudCount=` | `\|cloudCount=` | `\|cloudCount=` | 1 | Clouds drawn together: the latest and the ones before it. Values: from 1 to 500. |
 | time between them (s) | `\|cloudInterval=` | `\|cloudInterval=` | `\|cloudInterval=` | 0 | Time between the clouds drawn together (0: the ones that came). Values: from 0 to 3600. |
 | points of a depth map (max) | `\|depthPoints=` | `\|depthPoints=` | `\|depthPoints=` | 250000 | Most points drawn from a depth map (it is thinned to that). Values: from 1000 to 4000000. |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -766,7 +766,7 @@ Point at a values picture: the value under the pointer.
 | clouds drawn together | `\|cloudCount=` | `\|cloudCount=` | `\|cloudCount=` | 1 | Clouds drawn together: the latest and the ones before it. Values: from 1 to 500. |
 | time between them (s) | `\|cloudInterval=` | `\|cloudInterval=` | `\|cloudInterval=` | 0 | Time between the clouds drawn together (0: the ones that came). Values: from 0 to 3600. |
 | points of a depth map (max) | `\|depthPoints=` | `\|depthPoints=` | `\|depthPoints=` | 250000 | Most points drawn from a depth map (it is thinned to that). Values: from 1000 to 4000000. |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -787,7 +787,7 @@ Drag the pad or the rocker; with keyboard=arrows, the arrows while the view has 
 | refused | `ACK\|name:err:why` | `.onChange([](float v) { return Teleplot::error("why"); })` | `.onChange(lambda v: Teleplot.error("why"))` |  | Your device refuses a value (optional: its value already tells). For a joystick, answered to each value it cannot apply now. |
 | keyboard | `\|keyboard=` | `\|keyboard=` | `\|keyboard=` | off | Drive it with the keyboard while the view has the focus. Values: off (Off), arrows (Arrows), wasd (WASD). |
 | rocker | `\|orientation=` | `\|orientation=` | `\|orientation=` | horizontal | Rocker of a number: horizontal (right for +) or vertical (up for +). Values: horizontal (Horizontal), vertical (Vertical). |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -804,7 +804,7 @@ A view per line.
 | a DASH\| line | `DASH\|dashboard/…/view:type:telemetries\|option=value` | `tp.dashboard("DASH\|…")` | `tp.dashboard("DASH\|…")` |  | One line per view, addressed by its path: missing layouts are created. Lines can come in any order and again: a line only does something when it changed. Values: the last name is the title of the view; #1 is a name without title. |
 | type | `:chart` | — | — | what suits its first telemetry | What it is. Values: chart, values, log, timeline, graph, 2d, 3d, image, joystick; row, column, grid, stack (layouts); none removes it. |
 | telemetries | `:speed,accel` | — | — | none | What it shows, by name: they do not have to exist yet. Values: names separated by commas. |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 | title | `\|title=…` | — | — | the last name of the path | The text in the corner. Values: title= empty: none. |
 | time group | `\|time=Live` | — | — | inherit | Views of a group zoom and point at the same time; another group stays on its own. Values: inherit, dashboard, or a name shared by the views that zoom together. |
@@ -826,10 +826,10 @@ DASH|Robot/side:column|align=stretch|gap=0.5
 | justify | `\|justify=start` | — | — | start | Of a row or a column: where its views go along it. Values: start, center, end, space-between, space-around. |
 | align | `\|align=stretch` | — | — | stretch (start in the editor) | Of a row or a column: where its views go across it. Values: start, center, end, stretch. |
 | gap | `\|gap=1` | — | — | 1 | Of a layout: the space between its views. Values: in em. |
-| column width | `\|columnWidth=16` | — | — | 16 | Of a grid: the minimum width of a column; the number of columns follows the width. Values: in em, 8 to 40. |
+| column width | `\|columnWidth=8` | — | — | 8 | Of a grid: the minimum width of a column; the number of columns follows the width. Values: in em, 4 to 20. |
 | appearance | `\|appearance=flat` | — | — | card at the top | Of a layout: views as cards, flat (hairlines, no gap), or as the layout around. Values: card, flat, inherit. |
 | top color | `\|accent=off` | — | — | on at the top | Of a layout: the colored line on top of its views. Values: on, off, inherit. |
-| width | `\|w=4` | — | — | 2 (a chart), 1 (values) | Columns of a grid, a share of a row. Values: a whole number. |
+| width | `\|w=8` | — | — | 4 (a chart), 2 (values) | Columns of a grid, a share of a row. Values: a whole number in a grid, one decimal in a row. |
 | height | `\|h=3` | — | — | what it needs | Steps of 4 em (a share of a column). Values: a whole number. |
 
 ## Client

@@ -214,11 +214,11 @@ TELEPLOT.view.suggestViewType = function(telemIdOrName) {
 // New view of a type (one of VIEW_TYPES), showing the telemetries (ids or names), with a size that suits it. Undefined for an unknown type.
 TELEPLOT.view.createView = function(type, telemetries = [], group = "default") {
     let view;
-    if(type == "chart") { view = new TELEPLOT.view.ViewChart("", telemetries, group); view.setSize(2, 4); }
+    if(type == "chart") { view = new TELEPLOT.view.ViewChart("", telemetries, group); view.setSize(4, 4); }
     else if(type == "values") view = new TELEPLOT.view.ViewCurrentValue("", telemetries, group);
-    else if(type == "log") { view = new TELEPLOT.view.ViewLog("", telemetries, group); view.setSize(2, 4); }
+    else if(type == "log") { view = new TELEPLOT.view.ViewLog("", telemetries, group); view.setSize(4, 4); }
     else if(type == "timeline") view = new TELEPLOT.view.ViewTimeline("", telemetries, group);
-    else if(type == "graph") { view = new TELEPLOT.view.ViewGraph("", telemetries, group); view.setSize(2, 3); }
+    else if(type == "graph") { view = new TELEPLOT.view.ViewGraph("", telemetries, group); view.setSize(4, 3); }
     else if(type == "3d") view = new TELEPLOT.view.ViewScene3D("", telemetries, group);
     else if(type == "2d") view = new TELEPLOT.view.ViewScene2D("", telemetries, group);
     else if(type == "image") view = new TELEPLOT.view.ViewImage("", telemetries, group);
@@ -235,7 +235,7 @@ TELEPLOT.view.createView = function(type, telemetries = [], group = "default") {
  * Number telemetries get a chart, shapes and 3D numbers share one 3D scene, texts emitted as logs share one log view (their lines are
  * merged by time), stacks share one timeline (a lane each; a stack with a structure gets a graph view too), states with a structure
  * a graph view, other types a current value view, telemetries with the autoplot
- * attribute set to false (text protocol flag "np") are left alone. Views are added to a "grid" layout (charts two columns wide, values one).
+ * attribute set to false (text protocol flag "np") are left alone. Views are added to a "grid" layout (charts four columns wide, values two).
  * The dashboard is created when the first telemetry shows up; onCreated(dashboard) lets the caller
  * display it (the library doesn't decide where a dashboard goes on the page).
  */

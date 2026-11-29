@@ -168,3 +168,23 @@ body.tp-dragging .tp-slots { display: none; }
     .teleplot-js-view .tp-pill::after { content: ""; position: absolute; inset: -10px -4px; }
     .teleplot-js-view .tp-szrow button::after, .teleplot-js-view .tp-pill .tp-del::after { content: ""; position: absolute; inset: -10px -2px; }
 }
+
+/* Resizing with the pointer (components/view-resize.js): corner handle inside the view whose corner the mouse is near (and the selected one
+   while editing), splitter on the line between two views of a row or a column once the pointer rests on it, chip of the size while
+   dragging. Handle and splitter are put inside the element they act on (it gets tp-rs-host-*): they scroll with it */
+.tp-rs-host-h, .tp-rs-host-s { position: relative; }
+.tp-rs-handle { position: absolute; right: 1px; bottom: 1px; z-index: 6; box-sizing: border-box; cursor: nwse-resize; touch-action: none; border-bottom-right-radius: 6px; opacity: 0.7;
+    background: linear-gradient(135deg, transparent 0 50%, var(--tp-edit-view) 50% 58%, transparent 58% 68%, var(--tp-edit-view) 68% 76%, transparent 76%); }
+.tp-rs-handle[data-cursor="x"] { cursor: ew-resize; }
+.tp-rs-handle[data-cursor="y"] { cursor: ns-resize; }
+.tp-rs-handle:hover, .tp-rs-handle.tp-rs-active { opacity: 1; background: linear-gradient(135deg, transparent 0 50%, var(--tp-edit-view) 50%); }
+.tp-rs-split { position: absolute; z-index: 6; display: flex; justify-content: center; cursor: ew-resize; touch-action: none; }
+.tp-rs-split.tp-rs-y { flex-direction: column; cursor: ns-resize; }
+.tp-rs-split::after { content: ""; flex: 0 0 2px; border-radius: 2px; background: var(--tp-edit-view); opacity: 0.45; }
+.tp-rs-split:hover::after, .tp-rs-split.tp-rs-active::after { flex-basis: 4px; opacity: 1; }
+.tp-rs-chip { position: fixed; z-index: 10000; pointer-events: none; transform: translate(calc(-100% - 10px), calc(-100% - 10px)); background: var(--tp-edit-text); color: var(--tp-edit-bg);
+    border-radius: 6px; padding: 2px 8px; font: 600 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; box-shadow: 0 4px 12px #0004; }
+body.tp-resizing, body.tp-resizing * { user-select: none !important; -webkit-user-select: none !important; }
+body.tp-resizing-both, body.tp-resizing-both * { cursor: nwse-resize !important; }
+body.tp-resizing-x, body.tp-resizing-x * { cursor: ew-resize !important; }
+body.tp-resizing-y, body.tp-resizing-y * { cursor: ns-resize !important; }

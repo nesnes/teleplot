@@ -42,7 +42,7 @@ class ViewTimeline extends ViewTelemetries{
         this.options.numbers = "auto";            // Lane of a number: "auto" (bands from its thresholds when it has some, else a line) or "text" (a band per value)
         this.decimators = TELEPLOT.Vue.markRaw({}); // One MinMaxDecimator per number drawn as a line (raw: see the chart)
 
-        this.layout.width = 2;
+        this.layout.width = 4;
         this.layout.height = 2;
 
         // What is drawn (raw: read on every draw): [{id, name, kind, items: see buildLane, line: see buildLine}], and the period it covers

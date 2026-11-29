@@ -19,7 +19,7 @@ class ViewJoystick extends ViewTelemetries {
         this.supportedLabel = "continuous settings";
         this.options.keyboard = "off";
         this.options.orientation = "horizontal"; // Of the rocker of a number
-        this.layout.width = 1;
+        this.layout.width = 2;
         this.layout.height = 3;
         this.input = TELEPLOT.Vue.markRaw({ pad: [0, 0], rocker: 0, padHeld: false, rockerHeld: false, keys: new Set() }); // What the user holds (-1 to 1)
         this.state = TELEPLOT.Vue.reactive({ name: "", tip: "", mode: "", on: false, editable: false, why: "", held: false, knob: [0, 0], rocker: 0, reported: [0, 0], reportedRocker: 0, text: "", hasReport: false, keyboard: "off", focused: false, offNotice: false, refused: "", inputs: null });

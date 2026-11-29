@@ -516,71 +516,71 @@ function createRobotSample(TP) {
         // gyro in tabs. On the charts, the state and the motor log are marks, and the thresholds are dashed lines.
         // (In a row the widths of the views share out its width, in a column they share out its height.)
         const main = layout("column"), top = layout("row"), middle = layout("row"), bottom = layout("row");
-        const sight = layout("column", 4, 7), places = layout("column", 4, 7), cameras = layout("column", 2, 7), state = layout("column", 3, 7), tabs = stack(4, 5);
+        const sight = layout("column", 8, 7), places = layout("column", 8, 7), cameras = layout("column", 4, 7), state = layout("column", 6, 7), tabs = stack(8, 5);
         dashboard.setView(main);
         main.addView(top);
         // (numbers can have a lane too: the distance has a threshold, it is a band while a wall is too close; the gyro is a plain line)
         const timeline = new TP.view.ViewTimeline("", ["robot.mission", "robot.state", "robot.mode", "robot.goto", "robot.camera.task", "robot.zone", "robot.distance", "robot.gyro.z", "robot.nav.log", "robot.motor.log"], group);
-        timeline.setSize(9, 5);
+        timeline.setSize(18, 5);
         main.addView(middle);
         middle.addView(timeline);
         main.addView(bottom);
 
         const scene = new TP.view.ViewScene3D("", ["robot.3d.floor", "robot.3d.wall.back", "robot.3d.wall.front", "robot.3d.wall.right", "robot.3d.wall.left", "robot.3d.body", "robot.3d.wheel.left", "robot.3d.wheel.right", "robot.3d.screen", "robot.3d.obstacle", "robot.camera", "robot.depth", "robot.path", "robot.lidar", "robot.map.dock", "robot.map.dock.name", "robot.map.heading", "robot.map.reach", "robot.map.obstacle.name"], group);
-        scene.setSize(3, 7);
+        scene.setSize(6, 7);
         scene.setOption("trailLength", 500);
         top.addView(sight);
         sight.addView(scene);
         // What its two cameras see, as they see it: the picture and the depth map side by side (Shift+click in the filmstrip), nothing
         // drawn over them (the other camera view takes what is drawn in the pixels of the picture). Point at the depth map: the distance.
         const pictures = timeGroup(new TP.view.ViewImage("", ["robot.camera", "robot.depth"], group), "Live");
-        pictures.setSize(2, 2);
+        pictures.setSize(4, 2);
         pictures.setOption("pixelDrawings", false);
         pictures.setOption("show", ["robot.camera", "robot.depth"]);
         pictures.setOption("title", "Cameras");
         sight.addView(pictures); // (3 against 2: the scene takes most of the height)
         // The map: the same telemetries seen from above (solids are drawn as what they cover on the ground). Nothing is sent twice.
         const map = new TP.view.ViewScene2D("", ["robot.3d.floor", "robot.map.dock", "robot.map.dock.name", "robot.3d.wall.back", "robot.3d.wall.front", "robot.3d.wall.right", "robot.3d.wall.left", "robot.map.reach", "robot.path", "robot.lidar", "robot.3d.body", "robot.3d.wheel.left", "robot.3d.wheel.right", "robot.camera", "robot.map.heading", "robot.3d.obstacle", "robot.map.obstacle.name", "robot.pose"], group);
-        map.setSize(1, 5);
+        map.setSize(2, 5);
         map.setOption("trailLength", 500);
         map.setOption("displayLegend", false);
         map.setOption("title", "Map"); // (seen from above: x to the right, y up. axisRight / axisUp choose another way to look at it)
         top.addView(places);
         places.addView(map);
-        places.addView(chart(["robot.wheel.left", "robot.wheel.right", "robot.state"], 1, 5)); // (as tall as the map)
+        places.addView(chart(["robot.wheel.left", "robot.wheel.right", "robot.state"], 2, 5)); // (as tall as the map)
         top.addView(cameras);
         top.addView(state);
 
         // The same pictures with what the 3D telemetries say drawn over them: the walls must fall on the walls of the picture
         const cameraView = new TP.view.ViewImage("", ["robot.camera", "robot.3d.wall.back", "robot.3d.wall.front", "robot.3d.wall.right", "robot.3d.wall.left", "robot.3d.obstacle", "robot.lidar"], group);
-        cameraView.setSize(2, 2);
+        cameraView.setSize(4, 2);
         cameraView.setOption("outline", true); // Outlines only: the picture stays visible inside the walls
         cameraView.setOption("overlayOpacity", 100);
         cameraView.setOption("title", "Camera + 3D");
         cameras.addView(cameraView);
 
-        state.addView(values(["robot.state", "robot.position", "robot.heading", "robot.battery", "robot.distance", "robot.depth"], 3, 4)); // (a picture is one more line: the depth map as the image views draw it)
+        state.addView(values(["robot.state", "robot.position", "robot.heading", "robot.battery", "robot.distance", "robot.depth"], 6, 4)); // (a picture is one more line: the depth map as the image views draw it)
         const logView = new TP.view.ViewLog("", ["robot.nav.log", "robot.motor.log", "robot.power.log", "robot.camera.log", "commands.sent", "robot.goto", "robot.dock", "robot.stop", "robot.odometry.reset"], group);
-        logView.setSize(3, 4);
+        logView.setSize(6, 4);
         state.addView(logView);
 
-        bottom.addView(chart(["robot.current.left", "robot.current.right", "robot.motor.log"], 6, 5));
+        bottom.addView(chart(["robot.current.left", "robot.current.right", "robot.motor.log"], 12, 5));
         bottom.addView(tabs);
         // Its graphs: what it decides (a behavior tree) and its state machine, in tabs
-        const graphs = stack(3, 5), tree = new TP.view.ViewGraph("", ["robot.bt"], group), machine = new TP.view.ViewGraph("", ["robot.state"], group);
+        const graphs = stack(6, 5), tree = new TP.view.ViewGraph("", ["robot.bt"], group), machine = new TP.view.ViewGraph("", ["robot.state"], group);
         tree.setOption("title", "Behavior");
         machine.setOption("title", "States");
         graphs.addView(tree);
         graphs.addView(machine);
         middle.addView(graphs);
         // Commands (switch CMD on), under the camera: its settings and actions, edited and called in place, and a joystick for the manual mode
-        const settings = values(["robot.speed_limit", "robot.motors", "robot.mode", "robot.odometry.reset", "robot.goto", "robot.stop", "robot.dock"], 2, 2);
+        const settings = values(["robot.speed_limit", "robot.motors", "robot.mode", "robot.odometry.reset", "robot.goto", "robot.stop", "robot.dock"], 4, 2);
         settings.setOption("title", "Commands");
         cameras.addView(settings);
         const joystick = new TP.view.ViewJoystick("", ["robot.cmd_vel"], group);
-        joystick.setSize(2, 3);
+        joystick.setSize(4, 3);
         cameras.addView(joystick);
-        const distance = chart(["robot.distance"], 2, 5), gyro = chart(["robot.gyro.z"], 2, 5);
+        const distance = chart(["robot.distance"], 4, 5), gyro = chart(["robot.gyro.z"], 4, 5);
         distance.setOption("title", "Distance"); // (the title of a view is the name of its tab)
         gyro.setOption("title", "Gyro");
         tabs.addView(distance);

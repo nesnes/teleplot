@@ -355,22 +355,24 @@ test('theme: dark is chosen by data-theme, light/dark helpers do not need a DOM'
     assert.equal(T.theme.color('--teleplot-text', undefined, 'fallback'), 'fallback'); // no DOM in tests
 });
 
-test('grid layout: columns come by pairs from the width, views span columns without exceeding them', () => {
+test('grid layout: columns come by fours from the width, views span columns without exceeding them', () => {
     const T = loadTeleplot();
     const L = T.view.ViewLayout;
     // width, column width and gap in em
-    assert.deepEqual([10, 16, 33, 34, 50, 67, 68, 135].map(w => L.gridColumns(w, 16, 1)), [1, 1, 2, 2, 2, 4, 4, 8]);
-    assert.equal(L.gridColumns(100, 10), 10);
+    // (a phone, a narrow window, 1024 px, 1920 px at 12 px per em...): 1, 2, then by fours so that charts (4 columns) fill the lines
+    assert.deepEqual([5, 8, 17, 26, 35, 44, 71, 107, 125].map(w => L.gridColumns(w, 8, 1)), [1, 1, 2, 2, 4, 4, 8, 12, 12]);
+    assert.equal(L.gridColumns(100, 10), 8);
     assert.equal(L.gridColumns(0, 16, 1), 1);
     assert.equal(L.gridColumns(100, 0, 1), 1);
 
     const grid = new L('', 'g');
-    assert.equal(grid.layout.columnWidth, 16);
+    assert.equal(grid.layout.columnWidth, 8);
     grid.layout.type = 'grid';
     const style = L.containerStyle(grid.layout, 6);
     assert.equal(style.display, 'grid');
     assert.equal(style['grid-template-columns'], 'repeat(6, minmax(0, 1fr))');
     assert.equal(style['flex-direction'], undefined);
+    assert.equal(style['align-content'], 'start', 'lines keep their height in a grid taller than them');
     assert.equal(L.childStyle(grid.layout, { width: 2 }, 6)['grid-column'], 'span 2');
     assert.equal(L.childStyle(grid.layout, { width: 8 }, 6)['grid-column'], 'span 6', 'never wider than the grid');
     assert.equal(L.childStyle(grid.layout, { width: 0 }, 6)['grid-column'], 'span 1');

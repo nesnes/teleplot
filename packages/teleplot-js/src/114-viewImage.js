@@ -497,7 +497,7 @@ class ViewImage extends ViewScene3D {
         this.options.show = []; // Names of the pictures selected, in the order they were clicked (none: the first one). The filmstrip sets it.
         this.options.cameras = "beside"; // "beside": the pictures selected side by side; "over": the first is the base, the cameras that can be drawn go over it (see above)
 
-        this.layout.width = 2;
+        this.layout.width = 4;
         this.layout.height = 6;
 
         this.state.shown = []; // [{id, divId}]: the places of the pictures shown

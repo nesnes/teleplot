@@ -18,7 +18,7 @@ The library is copied in [`libs/teleplot-js.js`](libs/teleplot-js.js) by its `bu
 | [`components/panel-help.js`](components/panel-help.js) | the Help: a gallery of what can be displayed, and the reference of the text protocol | [webapp-layout.md](../../doc/webapp-layout.md) "Help panel" |
 | [`components/help-reference.js`](components/help-reference.js), [`tools/reference-md.js`](tools/reference-md.js) | the Reference tab of the Help: what every value does, in every language; writes [doc/reference.md](../../doc/reference.md) | [webapp-layout.md](../../doc/webapp-layout.md) "Help panel" |
 | [`components/panel-export.js`](components/panel-export.js) | export and import of data and dashboards | [files.md](../../doc/files.md) "In the webapp" |
-| [`components/dashboard.js`](components/dashboard.js), `dashboard-editor.js`, `panel-edit.js` | dashboards and the edit mode | [dashboard-editing.md](../../doc/dashboard-editing.md) |
+| [`components/dashboard.js`](components/dashboard.js), `dashboard-editor.js`, `view-resize.js`, `panel-edit.js` | dashboards and the edit mode | [dashboard-editing.md](../../doc/dashboard-editing.md) |
 | [`components/sample-robot.js`](components/sample-robot.js), `sample-controls.js` | the robot sample: a simulated robot, with its own dashboard | |
 | [`components/telemetry-rate.js`](components/telemetry-rate.js) | rates of the telemetries | |
 | [`components/touch-tips.js`](components/touch-tips.js) | a finger held on something shows its tooltip (there is no hover) | [touch.md](../../doc/touch.md) |

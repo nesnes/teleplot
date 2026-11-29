@@ -58,10 +58,22 @@ test('sizes are clamped, the root has none', () => {
     assert.equal(a.layout.width, editor.WIDTH_MAX);
     editor.resize(a.id, 'width', -100);   assert.equal(a.layout.width, editor.WIDTH_MIN);
     editor.resize(a.id, 'height', -100);  assert.equal(a.layout.height, editor.HEIGHT_MIN);
-    editor.resize(a.id, 'height', +100);  assert.equal(a.layout.height, editor.HEIGHT_MAX);
+    editor.resize(a.id, 'height', +100);  assert.equal(a.layout.height, 100, 'no height limit');
     assert.equal(editor.setSize(root.id, 'width', 3), false);
     assert.equal(editor.setSize(a.id, 'depth', 3), false);
     assert.equal(editor.setSize(a.id, 'width', 'abc'), false);
+});
+
+test('weights in a row keep one decimal, columns of a grid are whole; the steppers never go below 1 but keep a smaller weight', () => {
+    const { T, editor, root, a } = setup();
+    editor.setSize(a.id, 'width', 2.64);  assert.equal(a.layout.width, 2.6);
+    editor.setSize(a.id, 'width', 0.01);  assert.equal(a.layout.width, editor.WEIGHT_MIN);
+    editor.resize(a.id, 'width', +1);     assert.equal(a.layout.width, 1.1);
+    editor.resize(a.id, 'width', -1);     assert.equal(a.layout.width, 1, 'not below 1');
+    editor.setSize(a.id, 'width', 0.4);   editor.resize(a.id, 'width', -1); assert.equal(a.layout.width, 0.4, 'a weight below 1 stays where the splitter put it');
+    const grid = new T.view.ViewLayout('', 'g'); grid.layout.type = 'grid';
+    const g = new T.view.ViewChart('', ['g'], 'g'); grid.addView(g); root.addView(grid);
+    editor.setSize(g.id, 'width', 2.6);   assert.equal(g.layout.width, 3);
 });
 
 test('share of the parent and minimum height', () => {
@@ -189,9 +201,9 @@ test('grid containers: switched in place, added from the menu, a view takes colu
     assert.ok(editor.ADD_TYPES.includes('grid'));
     const dropped = editor.dropTelemetries([], grid.id);
     assert.deepEqual(dropped, []);
-    assert.equal(editor.addView('chart', grid.id).layout.width, 2, 'a chart takes two columns');
-    assert.equal(editor.addView('values', grid.id).layout.width, 1);
-    assert.equal(editor.addView('log', grid.id).layout.width, 2);
+    assert.equal(editor.addView('chart', grid.id).layout.width, 4, 'a chart takes four columns');
+    assert.equal(editor.addView('values', grid.id).layout.width, 2);
+    assert.equal(editor.addView('log', grid.id).layout.width, 4);
     const timeline = editor.addView('timeline', grid.id);
     assert.ok(timeline instanceof T.view.ViewTimeline);
     assert.deepEqual([editor.typeLabel(timeline), editor.ADD_TYPES.includes('timeline'), editor.ADD_LABELS.timeline], ['Timeline', true, 'Timeline']);
@@ -255,7 +267,7 @@ test('addView: views and empty containers at an index, selected while editing, t
     assert.deepEqual([inner.layout.type, inner.views.length], ['column', 0]);
     assert.equal(editor.addView('stack', root.id, 0).layout.type, 'stack');
     assert.equal(root.views[0].layout.type, 'stack');
-    assert.equal(editor.addView('chart', inner.id, 99).layout.width, 2, 'index beyond the end = the end');
+    assert.equal(editor.addView('chart', inner.id, 99).layout.width, 4, 'index beyond the end = the end');
     assert.equal(editor.addView('nope', row.id), undefined);
     assert.equal(editor.addView('chart', a.id), undefined, 'a view is not a container');
     assert.equal(editor.addView('chart', 'missing'), undefined);

@@ -12,7 +12,7 @@ class Views{
         TELEPLOT.view.ensureGroup(this.group);
 
         this.layout = TELEPLOT.Vue.reactive({
-            width: 4,
+            width: 8,
             height: 4
         });
 

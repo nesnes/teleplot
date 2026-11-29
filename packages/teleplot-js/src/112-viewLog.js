@@ -22,7 +22,7 @@ class ViewLog extends ViewTelemetries{
         this.options.moments = "show";             // The mark of the moments beside the lines while the group is not live: "show" or "hide"
         this.showsPeriod = true;                   // (no tag of the moment shown: its mark says it)
 
-        this.layout.width = 2;
+        this.layout.width = 4;
         this.layout.height = 4;
 
         // Vue data

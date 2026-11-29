@@ -36,7 +36,7 @@ class ViewScene3D extends ViewTelemetries {
         this.options.depthPoints = 250000;  // Depth maps: at most this many of their pixels are placed in the scene (every n-th pixel, along both axes)
         this.options.cameraCones = true;    // Cameras: the pyramid of what they see (their depth points are drawn either way)
 
-        this.layout.width = 2;
+        this.layout.width = 4;
         this.layout.height = 6;
 
         // Vue data

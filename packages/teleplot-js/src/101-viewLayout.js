@@ -16,16 +16,16 @@ class ViewLayout extends Views {
         // "grid": the views flow line after line on columns of equal width, as many as fit in the width of the layout (they follow its size).
         // The width of a view is then the number of columns it takes (never more than there are); heights stay minimum heights, a line is as tall
         // as its tallest view.
-        this.layout.columnWidth = 16;  // Grid: minimum width of a column, in em
-        this.grid = TELEPLOT.Vue.reactive({ columns: 4 }); // Grid: columns that fit right now (measured on the page, not a setting)
+        this.layout.columnWidth = 8;   // Grid: minimum width of a column, in em (fine columns: a chart takes 4, a values view 2)
+        this.grid = TELEPLOT.Vue.reactive({ columns: 8 }); // Grid: columns that fit right now (measured on the page, not a setting)
     }
 
-    // Number of grid columns for a width: as many columns of columnWidth as fit, by pairs (1, 2, 4, 6...) so that views two columns wide,
-    // the usual size of a chart, always fill the lines.
+    // Number of grid columns for a width: as many columns of columnWidth as fit, by fours (1, 2, 4, 8, 12...) so that views four columns
+    // wide, the usual size of a chart, always fill the lines (and views two columns wide, a values view, pair up)
     static gridColumns(width, columnWidth, gap = 0) {
         if (!(columnWidth > 0) || !(width > 0)) return 1;
         let count = Math.floor((width + gap) / (columnWidth + gap));
-        return count < 2 ? 1 : count - count % 2;
+        return count < 2 ? 1 : (count < 4 ? 2 : count - count % 4);
     }
 
     // Style of the container and of the wrapper of each child, for a layout (its "layout" object) showing "columns" grid columns
@@ -36,7 +36,9 @@ class ViewLayout extends Views {
             'gap': 'var(--teleplot-flat-gap, ' + layout.gap + 'em)',
             'min-height': layout.height > 0 ? (layout.height * 4) + 'em' : undefined
         };
-        if (layout.type === "grid") Object.assign(style, { 'display': 'grid', 'grid-template-columns': 'repeat(' + columns + ', minmax(0, 1fr))' });
+        // A grid as tall as its place (the root of a dashboard fills the page) keeps the height of its lines: the free room stays below
+        // them (by default a grid stretches its lines, so a single view on a new dashboard took the whole page)
+        if (layout.type === "grid") Object.assign(style, { 'display': 'grid', 'grid-template-columns': 'repeat(' + columns + ', minmax(0, 1fr))', 'align-content': 'start' });
         else Object.assign(style, { 'flex-direction': layout.type, 'justify-content': layout.justify });
         return style;
     }

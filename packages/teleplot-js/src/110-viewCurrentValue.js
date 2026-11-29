@@ -15,7 +15,7 @@ class ViewCurrentValue extends ViewTelemetries{
         this.pictureFrames = TELEPLOT.Vue.markRaw(new Map()); // telemetry id -> PictureFrame: a picture line is drawn as an image view draws it (114-viewImage.js)
 
         // Reduce default size
-        this.layout.width = 1;
+        this.layout.width = 2;
         this.layout.height = 1;
 
         // Rows can be made interactive by whoever embeds the view (ex: the chart legend lists its series with a ViewCurrentValue):

@@ -41,7 +41,7 @@ test('new dashboards and the auto dashboard are grids whose lines share their he
     T.__timers.run(); // hooks are delayed to let attributes and data arrive
     const live = T.dashboards.getDashboard('Live').getView();
     assert.deepEqual([live.layout.type, live.layout.align], ['grid', 'stretch']);
-    assert.equal(live.views[0].layout.width, 2, 'a chart takes two columns');
+    assert.equal(live.views[0].layout.width, 4, 'a chart takes four columns');
 });
 
 test('removeDashboard forgets the dashboard and its views, and leaves the auto dashboard alone', () => {
@@ -79,7 +79,7 @@ test('createView builds a view of a known type with its telemetries and a size t
     assert.ok(chart instanceof T.view.ViewChart);
     assert.deepEqual(Array.from(chart.telemetryIdOrNameList), ['a', 'b']);
     assert.equal(chart.group, 'g');
-    assert.deepEqual([chart.layout.width, chart.layout.height], [2, 4]);
+    assert.deepEqual([chart.layout.width, chart.layout.height], [4, 4]);
     assert.ok(T.view.createView('values', ['a']) instanceof T.view.ViewCurrentValue);
     assert.ok(T.view.createView('log') instanceof T.view.ViewLog);
     assert.equal(T.view.createView('nope'), undefined);

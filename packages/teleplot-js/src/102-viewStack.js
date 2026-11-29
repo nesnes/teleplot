@@ -118,6 +118,8 @@ class ViewStack extends Views {
                 display: flex;
                 flex-direction: column;
                 flex-wrap: wrap;
+                height: 100%; /* Like a layout: a stack in a row that is taller than it (a neighbour, a height given to the row) fills it, its view too */
+                box-sizing: border-box;
             }
             .teleplot-js-view-stack-header {
                 display: flex;
