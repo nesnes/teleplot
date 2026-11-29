@@ -8,13 +8,16 @@ The compact protocol of Teleplot, for heavy loads or small links: what the C++ c
 
 Below is the structure of a **PACKET**:
 
-`{BINARY_MARKER[uint8]} - {PROTOCOL_VERSION[uint8]} - {CLIENT_ID[uint16]} - {DATA[x]} - {CHECKSUM[16]}`
+`{BINARY_MARKER[uint8]} - {PROTOCOL_VERSION[uint8]} - {CLIENT_ID[uint16]} - {DATA[x]} - {CHECKSUM[uint16]}`
 
   - **BINARY_MARKER** has a fixed-value of 0x10 and identifies this packet as a binary teleplot packet (DataLinkEscape Ascii control character)
   - **PROTOCOL_VERSION** represent a fixed definition of this protocol and is here for potential future compatibility needs.
   - **CLIENT_ID** in an uint16 thats uniquely identify the client sending this packet. This will be used along with `TELEM_ID` to uniquely identify each telemetry as an uint32 number with `CLIENT_ID` as MSB and `TELEM_ID` as LSB.
   - **DATA** is not fixed in size and organized as a list of typed SECTION.
-  - **CHECKSUM**: checksum of the `{PROTOCOL_VERSION[uint8]} - {CLIENT_ID[uint8]} - {DATA[x]}` section to ensure data consistency. The C++ client writes the sum of every byte before it (marker included), on 16 bits. The page does not check it yet.
+  - **CHECKSUM** (uint16): the sum of every byte before it, marker included, kept on 16 bits (`sum & 0xFFFF`). A packet whose checksum
+    does not match is not read at all: the page counts it as a problem of its source (Sources panel) and in
+    `TELEPLOT.parseDataBinary.badChecksums`; the C++ and Python clients ignore such a packet from the page. Files are the exception:
+    a checksum of 0 is accepted there, because the betas of V2 wrote 0 in the files they exported ([`files.md`](files.md)).
 
   The structure of a **SECTION** is described below, and several **SECTION** can be chained to form a list.
 

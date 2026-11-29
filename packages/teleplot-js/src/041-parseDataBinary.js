@@ -1,8 +1,10 @@
 // All multi-byte values of the binary protocol are little-endian (see doc/binaryProtocol.md), pass this to every DataView read
 const _parseDataBinary_LITTLE_ENDIAN = true;
 
-// Returns false when the packet could not be read (true otherwise, also while not receiving: nothing is wrong then)
-TELEPLOT.parseDataBinary = function(msgIn) {
+// Returns false when the packet could not be read (true otherwise, also while not receiving: nothing is wrong then).
+// A packet whose checksum is wrong is not read at all (counted in TELEPLOT.parseDataBinary.badChecksums). options.noChecksum: a
+// checksum of 0 is accepted as "not written" (files written by the betas of V2, which did not compute it).
+TELEPLOT.parseDataBinary = function(msgIn, options = undefined) {
     if(!TELEPLOT.state.receiving) return true;
 
     // Get input buffer
@@ -23,14 +25,20 @@ TELEPLOT.parseDataBinary = function(msgIn) {
 
         let protocolVersion = view.getUint8(1);
         if (protocolVersion != TELEPLOT.protocol.BINARY_VERSION) {
-            throw new Error("Packet doesn't start with BINARY_MARKER 0x10");
+            throw new Error("Unknown version of the binary protocol: " + protocolVersion);
         }
         
         let clientId = view.getUint16(2, _parseDataBinary_LITTLE_ENDIAN);
 
-        // Extract data section (between CLIENT_ID and CHECKSUM)
-        // CHECKSUM is last 2 bytes
-        // TODO: implement checksum validation
+        // CHECKSUM: the last 2 bytes, the sum of every byte before them
+        let bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+        let checksum = view.getUint16(view.byteLength - 2, _parseDataBinary_LITTLE_ENDIAN);
+        if(checksum !== TELEPLOT.protocol.checksum(bytes, view.byteLength - 2) && !(checksum === 0 && options && options.noChecksum)) {
+            TELEPLOT.parseDataBinary.badChecksums++;
+            return false;
+        }
+
+        // Data section: between CLIENT_ID and CHECKSUM
         let dataLen = view.byteLength - 6; // BINARY_MARKER + PROTOCOL_VERSION + CLIENT_ID + CHECKSUM
         if(dataLen <= 0) {
             throw new Error("No data in packet");
@@ -169,6 +177,7 @@ function _parseDataBinary_makeTimestamp(ref, diff) {
 // Telemetries of the client id CLIENT_ID_NAMED are identified by their name, like those of the text protocol: their id in the packets
 // stands for the telemetry of the name given by the name attribute that came first (as the first attribute of a TELEM_ATTR section).
 const _parseDataBinary_named = {}; // telemetry id in the packets -> id of the telemetry of that name
+TELEPLOT.parseDataBinary.badChecksums = 0; // Packets refused for their checksum, since the page started
 TELEPLOT.parseDataBinary.forgetNames = function() { for(let id in _parseDataBinary_named) delete _parseDataBinary_named[id]; }
 
 function _parseDataBinary_setCombineClientAndTelem(clientId, telemId) {

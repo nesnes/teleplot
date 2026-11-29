@@ -87,9 +87,9 @@ class PacketBuilder {
     // An answer to a command (42): status 0 ok, 1 error, 2 running; callId 0xFFFF for a setting
     answer(telemId, callId, status, text = '') { return this.u8(42).u16(telemId).u16(callId).u8(status).str(text); }
 
-    build() { // The checksum is not verified by the parser yet: zeros
-        const bytes = Uint8Array.from([...this.bytes, 0, 0]);
-        return bytes.buffer;
+    build() { // Ends with the checksum: the sum of every byte before it, on 16 bits
+        const sum = this.bytes.reduce((s, b) => s + b, 0) & 0xFFFF;
+        return Uint8Array.from([...this.bytes, sum & 0xFF, sum >> 8]).buffer;
     }
 }
 

@@ -67,7 +67,8 @@ class Server:
 
 
 def packet(*sections, client=7):
-    return struct.pack("<BBH", 0x10, 1, client) + b"".join(sections) + b"\0\0"
+    data = struct.pack("<BBH", 0x10, 1, client) + b"".join(sections)
+    return data + struct.pack("<H", sum(data) & 0xFFFF)
 
 
 def number_section(name, *values):
@@ -121,6 +122,10 @@ tp.poll()
 server.drain()
 check("declarations and values are sent", len(server.received) > 0)
 server.received.clear()
+bad = bytearray(packet(number_section("kp", 2.0)))
+bad[-1] ^= 1
+tp.handlePacket(bad)
+check("a packet whose checksum is wrong is ignored", kp.value == 0.4)
 server.write(packet(number_section("kp", 12.3), number_section("motors", 1.0), number_section("count", 4.0), text_section("mode", "sport"),
                     number_section("pose", 30.0, 2.5, 7.0), number_section("ki", 0.75), number_section("speed", 5.0)))
 time.sleep(0.05)

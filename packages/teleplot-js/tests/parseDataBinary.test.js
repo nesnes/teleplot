@@ -40,12 +40,46 @@ test('little-endian byte layout, written by hand', () => {
         1,                                               // count
         0x40, 0x42, 0x0F, 0x00,                          // diff 1_000_000 ns
         0x00, 0x00, 0x20, 0x41,                          // float32 10.0
-        0x00, 0x00,                                      // checksum
+        0xBF, 0x02,                                      // checksum: 0x02BF, the sum of the bytes before it
     ];
-    T.parseDataBinary(Uint8Array.from(bytes).buffer);
+    assert.equal(T.parseDataBinary(Uint8Array.from(bytes).buffer), true);
     const e = entry(T, 0x0102, 5);
     assert.deepEqual(e.data[0], [10]);
     near(e.timestamps[0], 1.001);
+});
+
+test('checksum: a packet whose checksum is wrong is not read at all, and counted', () => {
+    const T = loadTeleplot();
+    const good = new Uint8Array(new PacketBuilder(1).numbers(1, 1_000_000_000n, [[0, 1]]).numbers(2, 1_000_000_000n, [[0, 2]]).build());
+    for (const corrupt of [
+        (b) => { b[b.length - 1] ^= 1; },  // the checksum
+        (b) => { b[b.length - 3] ^= 0x40; }, // the last value
+        (b) => { b[2] ^= 1; },             // the client id
+    ]) {
+        const bad = good.slice();
+        corrupt(bad);
+        assert.equal(T.parseDataBinary(bad.buffer), false);
+    }
+    assert.equal(T.parseDataBinary.badChecksums, 3);
+    assert.equal(T.datastore.getTelemetry(id(1, 1)), undefined);
+    // A checksum of 0 is wrong too, unless the caller accepts it (files of the betas of V2)
+    const zero = good.slice(); zero[zero.length - 2] = 0; zero[zero.length - 1] = 0;
+    assert.equal(T.parseDataBinary(zero.buffer), false);
+    assert.equal(T.parseDataBinary(zero.buffer, {noChecksum: true}), true);
+    assert.deepEqual(entry(T, 1, 2).data[0], [2]);
+    assert.equal(T.parseDataBinary(good.buffer), true);
+});
+
+test('checksum: what the page writes (files, commands) has a right checksum', () => {
+    const T = loadTeleplot();
+    const P = T.protocol;
+    T.parseDataBinary(new PacketBuilder(1).attrs(1, [[ATTR.NAME, 'speed']]).numbers(1, 1_000_000_000n, [[0, 1]]).build());
+    const telem = T.datastore.getTelemetry(id(1, 1));
+    const check = (b) => assert.equal(b[b.length - 2] | (b[b.length - 1] << 8), P.checksum(b, b.length - 2));
+    check(T.commands.settingPacket(telem, 'number', 3));
+    const parts = T.files.exportBinary().parts;
+    assert.ok(parts.length >= 3);
+    for (let i = 2; i < parts.length; i += 2) check(parts[i]);
 });
 
 test('uint64 reference keeps nanosecond-level precision of unix times', () => {

@@ -12,7 +12,7 @@ struct P {
     template<class T> P& w(T v) { auto* p = reinterpret_cast<std::byte*>(&v); b.insert(b.end(), p, p + sizeof(T)); return *this; }
     P& s(std::string const& t) { for (char c : t) { b.push_back(std::byte(c)); } b.push_back(std::byte{0}); return *this; }
     P& head(std::uint16_t client) { return w<std::uint8_t>(0x10).w<std::uint8_t>(1).w<std::uint16_t>(client); }
-    P& end() { return w<std::uint16_t>(0); }
+    P& end() { std::uint16_t sum = 0; for (std::byte x : b) { sum = static_cast<std::uint16_t>(sum + static_cast<std::uint8_t>(x)); } return w<std::uint16_t>(sum); }
 };
 static std::uint16_t idOf(std::string const& name) { // (as the client gives ids: FNV-1a folded to 16 bits, when no other name took it)
     std::uint32_t h = 2166136261u;
@@ -57,6 +57,10 @@ int main() {
     a.w<std::uint8_t>(20).w<std::uint16_t>(idOf("motors")).w<std::uint64_t>(0).w<std::uint8_t>(1).w<std::uint32_t>(0).w<float>(1.f);
     a.w<std::uint8_t>(22).w<std::uint16_t>(idOf("pose")).w<std::uint64_t>(0).w<std::uint8_t>(1).w<std::uint32_t>(0).w<float>(30.f).w<float>(2.5f).w<float>(7.f);
     a.end();
+    std::vector<std::byte> bad = a.b;
+    bad.back() ^= std::byte{1};
+    tp.handlePacket(bad.data(), bad.size());
+    CHECK("a packet whose checksum is wrong is ignored", kp == 0.4f && !motors);
     tp.handlePacket(a.b.data(), a.b.size());
     CHECK("a number is clamped to its range", kp == 10.f);
     CHECK("a bool is applied", motors);

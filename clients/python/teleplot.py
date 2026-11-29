@@ -510,9 +510,11 @@ class Teleplot:
 
     def handlePacket(self, data):
         """A packet of the binary protocol written by the page (poll() reads them; public for other transports)"""
-        if not self._enabled:
+        data = bytes(data)
+        # (the checksum is the sum of every byte before the last two: a packet that does not match is ignored)
+        if not self._enabled or len(data) < 6 or struct.unpack_from("<H", data, len(data) - 2)[0] != sum(data[:-2]) & 0xFFFF:
             return
-        r = _Reader(bytes(data)[:-2] if len(data) >= 2 else b"")
+        r = _Reader(data[:-2])
         if r.u8() != _MARKER or r.u8() != _VERSION:
             return
         r.u16()

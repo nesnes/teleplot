@@ -232,7 +232,7 @@ function _commands_packet(telem, fn) {
     let w = new _files_Writer();
     w.u8(P.BINARY_MARKER).u8(P.BINARY_VERSION).u16(telem.clientId);
     fn(w, telem.id - telem.clientId * 0x10000);
-    w.u16(0); // Checksum: not checked yet
+    w.checksum();
     return w.take();
 }
 

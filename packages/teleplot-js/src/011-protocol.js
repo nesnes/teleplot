@@ -120,6 +120,13 @@ TELEPLOT.protocol.decodeName = (text) => String(text).replace(/%([0-9A-Fa-f]{2})
 // Shape types that are flat: what a telemetry of these types is drawn in by default is a 2D view
 TELEPLOT.protocol.FLAT_SHAPE_TYPES = [3, 4, 5, 6, 7, 8];
 
+// Checksum of a binary packet (doc/binaryProtocol.md): the sum of its bytes before the checksum (marker included), on 16 bits
+TELEPLOT.protocol.checksum = function(bytes, end = bytes.length) {
+    let sum = 0;
+    for(let i = 0; i < end; i++) sum += bytes[i];
+    return sum & 0xFFFF;
+}
+
 TELEPLOT.protocol.getSectionTypeTelemDataDataCount = function(sectionType) {
     switch(sectionType) {
         case TELEPLOT.protocol.SECTION_TYPE_TELEM_DATA_NUMBER:

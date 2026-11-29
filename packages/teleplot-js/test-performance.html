@@ -150,7 +150,7 @@
           view.setUint32(o, Math.round(timestampsMs[i] * 1e6 - refNs), true); o += 4;
           view.setFloat32(o, values[i], true); o += 4;
         }
-        // 2 bytes of checksum left at 0 (not verified yet)
+        view.setUint16(o, Teleplot.protocol.checksum(new Uint8Array(buffer), o), true); // Checksum: the sum of the bytes before it
         packets.push(buffer);
       }
       return packets;

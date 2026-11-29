@@ -775,8 +775,11 @@ public:
 
     // A packet of the binary protocol written by the page (poll() reads them from the UDP sockets; public for other transports)
     void handlePacket(const std::byte* data, std::size_t size) {
-        if (!active_()) { return; }
-        Reader_ r{ data, size >= 2 ? size - 2 : 0, 0 }; // (without the checksum)
+        if (!active_() || size < 6) { return; }
+        std::uint16_t checksum = 0; // (the sum of every byte before the last two: a packet that does not match is ignored)
+        for (std::size_t i = 0; i < size - 2; ++i) { checksum = static_cast<std::uint16_t>(checksum + static_cast<std::uint8_t>(data[i])); }
+        if (static_cast<std::uint8_t>(data[size - 2]) != (checksum & 0xFF) || static_cast<std::uint8_t>(data[size - 1]) != (checksum >> 8)) { return; }
+        Reader_ r{ data, size - 2, 0 }; // (without the checksum)
         if (r.u8() != MARKER_ || r.u8() != VERSION_) { return; }
         r.u16(); // (our client id)
         while (r.ok() && r.at < r.size) {

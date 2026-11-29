@@ -272,6 +272,7 @@ class _files_Writer {
     f64(v) { this.room(8); this.view.setFloat64(this.length, v, true); this.length += 8; return this; }
     raw(bytes) { this.room(bytes.length); this.bytes.set(bytes, this.length); this.length += bytes.length; return this; }
     str(text) { return this.raw(_files_textEncoder.encode(text)).u8(0); }
+    checksum() { return this.u16(TELEPLOT.protocol.checksum(this.bytes, this.length)); } // Ends a packet: the writer holds one packet at a time
     take() { let bytes = this.bytes.slice(0, this.length); this.length = 0; return bytes; }
 }
 const _files_textEncoder = new TextEncoder();
@@ -358,7 +359,7 @@ TELEPLOT.files.exportBinary = function(options = {}) {
     let packetClient = undefined;
     let endPacket = () => {
         if(packetClient === undefined) return;
-        w.u16(0); // Checksum (not checked yet)
+        w.checksum();
         let packet = w.take();
         let length = new Uint8Array(4);
         new DataView(length.buffer).setUint32(0, packet.length, true);
@@ -899,7 +900,7 @@ TELEPLOT.files.createImport = function(options = {}) {
             while(at + 4 <= bytes.length) {
                 let length = view.getUint32(at, true);
                 if(at + 4 + length > bytes.length) break; // The packet goes on in the next piece
-                if(!TELEPLOT.parseDataBinary(bytes.subarray(at + 4, at + 4 + length))) problems++;
+                if(!TELEPLOT.parseDataBinary(bytes.subarray(at + 4, at + 4 + length), {noChecksum: true})) problems++;
                 at += 4 + length;
             }
         });

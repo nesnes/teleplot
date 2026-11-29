@@ -44,7 +44,8 @@ What a text file written by Teleplot does not hold, because the text protocol ha
 
 - **MAGIC**: `54 50 4C 54 0A 01 00 00` ("TPLT", a line feed, the file version 1, two reserved bytes).
 - **LENGTH** (uint32, little-endian): the size of the packet that follows.
-- **PACKET**: a packet of the binary protocol, as sent on the network ([`binaryProtocol.md`](binaryProtocol.md)), checksum included.
+- **PACKET**: a packet of the binary protocol, as sent on the network ([`binaryProtocol.md`](binaryProtocol.md)), checksum included
+  (a checksum of 0 is read as "not written": the betas of V2 wrote 0; any other wrong checksum, the packet is skipped and counted).
 
 A device writes the 8 bytes once, then each packet it sends after its length.
 
