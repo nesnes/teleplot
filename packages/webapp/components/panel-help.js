@@ -758,33 +758,46 @@ const HELP_TILES = [
     { id: "cmd", family: "page", title: "Commands on", sub: "the CMD button", picture: "cmd", keys: ["C"], action: "cmd", actionLabel: "Switch commands on or off",
       notes: ["Shown in the top menu when a device declares settings or actions.", "Off at every start: nothing is sent and no control is drawn, so a screen on a wall stays a screen.", "C switches it."] },
     { id: "bindings", family: "page", title: "Drive with keys", sub: "and a controller", picture: "inputs", keys: ["C"], action: "cmd", actionLabel: "Switch commands on or off",
+      format: ["ATTR|name|write…|keys=key[:key],…|pad=control[:control],…", "ATTR|name|action…|keys=key|pad=control"],
+      fields: [
+          ["KeyW", "A key by its place (US names): Z on AZERTY. Drawn with the cap of your keyboard."],
+          ["+  a", "A key by the character it types, wherever it is."],
+          ["key:key", "Plus and minus of an axis, or of a setting by its step; one per axis of a joystick, in the order of its axes."],
+          ["-ls.y", "A stick axis of a controller, turned over by - (up and left are - on a controller)."],
+          ["rb&…", "Only while that key or button is held too."],
+      ],
+      examples: [
+          { title: "W A S D and the sticks", lib: "Teleplot::Pose2D drive;\ntp.param(\"drive\", &drive).axes(Teleplot::X | Teleplot::Yaw).rate(20).hold(200).keys(\"KeyW:KeyS,KeyA:KeyD\").pad(\"-ls.y,-rs.x\");", py: "drive = tp.param(\"drive\", Teleplot.Pose2D(0, 0, 0)).axes(Teleplot.X | Teleplot.Yaw).rate(20).hold(200).keys(\"KeyW:KeyS,KeyA:KeyD\").pad(\"-ls.y,-rs.x\")", code: "ATTR|drive|write=pose2d|axes=x,yaw|rate=20|hold=200|keys=KeyW:KeyS,KeyA:KeyD|pad=-ls.y,-rs.x", note: "Switch CMD on, then hold W (Z on AZERTY): the knob moves. Left stick up, right stick left: the same with a controller.", expect: { name: "drive", write: "pose2d", view: "joystick" } },
+          { title: "Only with a button held", lib: "float lift = 0;\ntp.param(\"lift\", &lift).range(-1, 1).rate(20).hold(200).keys(\"ShiftLeft&KeyI:KeyK\").pad(\"rb&-rs.y\");", py: "lift = tp.param(\"lift\", 0.0).range(-1, 1).rate(20).hold(200).keys(\"ShiftLeft&KeyI:KeyK\").pad(\"rb&-rs.y\")", code: "ATTR|lift|write|min=-1|max=1|rate=20|hold=200|keys=ShiftLeft&KeyI:KeyK|pad=rb&-rs.y", note: "I and K with left Shift held; the right stick with RB held. Press I alone: it does nothing, and says what to hold.", expect: { name: "lift", write: "number" } },
+          { title: "Steps on + and -", lib: "float gain = 1;\ntp.param(\"gain\", &gain).range(0, 2).step(0.1).keys(\"+:-\").pad(\"up:down\");", py: "gain = tp.param(\"gain\", 1.0).range(0, 2).step(0.1).keys(\"+:-\").pad(\"up:down\")", code: "ATTR|gain|write|min=0|max=2|step=0.1|keys=+:-|pad=up:down", note: "+ and - (or the d-pad up and down) change it by its step.", expect: { name: "gain", write: "number" } },
+          { title: "A button on Space", lib: "tp.action(\"horn\", [](Teleplot::Args const&) { return Teleplot::ok(); }).title(\"Horn\").keys(\"Space\").pad(\"a\");", py: "@tp.action(\"horn\").title(\"Horn\").keys(\"Space\").pad(\"a\")\ndef horn(args):\n    pass", code: "ATTR|horn|action|title=Horn|keys=Space|pad=a", note: "Space (or A) presses it: while CMD is on, Space is the button's, not the page's pause.", expect: { name: "horn", action: true } },
+          { title: "A switch on a letter", lib: "bool lights = false;\ntp.param(\"lights\", &lights).keys(\"l\").pad(\"y\");", py: "lights = tp.param(\"lights\", False).keys(\"l\").pad(\"y\")", code: "ATTR|lights|write=bool|keys=l|pad=y", note: "The key that types l, or Y: each press switches it.", expect: { name: "lights", write: "bool" } },
+      ],
       notes: [
           "When a device binds keys or a controller to its commands, hover CMD: your keyboard and a controller with everything bound, and the page shortcuts those keys replace.",
           "Each control shows its keys and buttons next to it: on the edges of a joystick, in a button, after the name of a setting. They are additions: the controls work with the mouse or a finger as before.",
           "They work only while CMD is on, from anywhere on the page but a text field. C and Esc stay the page's.",
-          "Keys are drawn as your keyboard types them: a key bound by its place shows your own cap (Z on AZERTY for W).",
           "Some need a key or a button held too (\"hold RB\" under a joystick): pressed without it, a control is crossed out in red and \"Hold RB\" blinks next to it.",
           "A controller is seen once one of its buttons is pressed while the page has the focus. Everything is released when the page loses it.",
-      ],
-      // What a device can bind, drawn as the page draws it (keys with the caps of this keyboard)
-      samples: [
-          { keys: "KeyW:KeyS,KeyA:KeyD", what: "A joystick: forward and back, then the turn. Keys by their place: Z Q S D on AZERTY." },
-          { keys: "ArrowUp:ArrowDown", what: "Plus and minus of one axis, or of a setting by its step." },
-          { keys: "+:-", what: "The keys that type + and -, wherever they are." },
-          { keys: "Space", what: "A button (an action), or a switch (a setting true or false)." },
-          { keys: "ShiftLeft&KeyW:KeyS", what: "Only while left Shift is held too." },
-          { pad: "-ls.y,-rs.x", what: "A joystick on the sticks: left stick up for forward, right stick left to turn left." },
-          { pad: "rb&-ls.y,rb&-rs.x", what: "The same, only while RB is held (a dead-man button)." },
-          { pad: "up:down", what: "The d-pad steps a setting." },
-          { pad: "a", what: "A presses a button." },
-          { pad: "lt:rt", what: "Triggers: as far as they are pressed." },
+          "Every way to write them: the tile Keys and a controller.",
       ] },
 ];
 
 // The messages a device sends (those the panel can send). Examples `from: "page"` are what the page sends to the device (commands): they
 // are shown, in their place in the conversation, and never sent by the panel.
-// A sample of bindings (tile "Drive with keys") as the glyphs of the library: [{hold, plus, minus}], keys named as this keyboard types them
+// Bindings as the glyphs of the library: [{hold, plus, minus}], keys named as this keyboard types them
 const HELP_PAD_AXES = ["ls.x", "ls.y", "rs.x", "rs.y"];
+// The bindings an ATTR line declares, for its card: [{source, entries}] (nothing when it declares none or they are wrong)
+function helpBindingsOf(inputs, code) {
+    if (!/^ATTR\|/.test(code || "")) return [];
+    let out = [];
+    for (const field of code.split("|").slice(2)) {
+        const m = /^(keys|pad)=(.*)$/.exec(field);
+        if (!m || !m[2]) continue;
+        try { out.push({ source: m[1], entries: helpBindingEntries(inputs, { [m[1]]: m[2] }) }); } catch (e) { /* the description of the line says what is wrong */ }
+    }
+    return out;
+}
 function helpBindingEntries(inputs, sample) {
     let source = sample.keys !== undefined ? "keys" : "pad";
     let glyph = (name) => source == "keys"
@@ -1614,6 +1627,7 @@ function initComponent_panel_help(vue) {
             <span v-if="${ex}.picture" class="help-card-pic" v-html="picture(${ex}.picture)"></span>
             <h4 class="help-way"><b v-if="${number}" class="help-n">{{${number}}}</b>{{${ex}.title}}<span v-if="${ex}.from == 'page'" class="help-from-page" title="This message goes from the page to your device: your device reads it">sent by the page</span><span v-if="${ex}.optional" class="help-optional">optional</span></h4>
             <p v-if="${ex}.note" class="help-msg-note">{{${ex}.note}}</p>
+            <p v-if="bindingsOf(${ex}.code).length" class="teleplot-js-inputs help-binding-glyphs" title="What it binds: keys as your keyboard types them, controls of a controller"><template v-for="(b, bi) in bindingsOf(${ex}.code)" :key="b.source"><span v-if="bi" class="help-binding-or">or</span><template v-for="(e, ei) in b.entries" :key="ei"><span v-if="ei" class="help-binding-sep">,</span><template v-if="e.hold.length">${INPUT_GLYPHS("e.hold")}<span class="teleplot-js-inputs-and">+</span></template>${INPUT_GLYPHS("[e.plus]")}<template v-if="e.minus"><span class="help-binding-sep">/</span>${INPUT_GLYPHS("[e.minus]")}</template></template></template></p>
             ${anatomyHTML(`shown(${ex})`, known)}
             <template v-if="${ex}.from != 'page'">${commandHTML(ex)}${resultHTML(`results[${ex}.code]`)}</template>
             <div v-else class="help-sent">
@@ -1804,8 +1818,8 @@ function initComponent_panel_help(vue) {
                         <dl class="help-fields"><template v-for="f in tile.fields" :key="f[0]"><dt><code>{{f[0]}}</code></dt><dd>{{f[1]}}</dd></template></dl>
                         <h3 class="help-sec">{{tile.examples.length > 1 ? 'Step by step' : 'Example'}}<button v-if="sendable(tile.examples).length > 1" class="help-act" title="Send the messages of your device to the page, one after the other" @click="sendAll(tile.examples)"><i class="icofont-paper-plane"></i> Send all {{sendable(tile.examples).length}}</button></h3>
                         ${setupHTML}
-                        <p v-if="tile.family == 'control'" class="help-msg-note">Sent from this panel, the messages come from a pretend device of the page ("Help panel", in Sources): it applies what you change and answers your calls, as your device would.</p>
-                        <div v-if="tile.family == 'control' && !TP.state.commands" class="help-cmdoff"><span>Commands are off: sliders, buttons and the joystick are not drawn, nothing is sent to your device.</span><button class="help-primary" @click="run('cmd')" title="Commands on or off (C)">Switch on</button></div>
+                        <p v-if="commandTile" class="help-msg-note">Sent from this panel, the messages come from a pretend device of the page ("Help panel", in Sources): it applies what you change and answers your calls, as your device would.</p>
+                        <div v-if="commandTile && !TP.state.commands" class="help-cmdoff"><span>Commands are off: sliders, buttons and the joystick are not drawn, nothing is sent to your device.</span><button class="help-primary" @click="run('cmd')" title="Commands on or off (C)">Switch on</button></div>
                         <template v-for="(ex, i) in tile.examples" :key="ex.title + ex.code">${cardHTML("ex", "tile.examples.length > 1 ? (i + 1) + '.' : ''", "knownBefore(tile.examples, i)")}</template>
                         <template v-if="tile.more">
                             <h3 class="help-sec">Other examples</h3>
@@ -1815,6 +1829,8 @@ function initComponent_panel_help(vue) {
                             <h3 class="help-sec">Good to know</h3>
                             <ul class="help-notes"><li v-for="n in tile.notes" :key="n">{{n}}</li></ul>
                         </template>
+                        <p v-if="tile.keys" class="help-keys-line"><kbd v-for="k in tile.keys" :key="k">{{k}}</kbd></p>
+                        <button v-if="tile.action" class="help-primary" @click="run(tile.action)">{{tile.actionLabel}}</button>
                         <template v-if="tile.viewOptions">
                             <h3 class="help-sec">Options of each view</h3>
                             <p class="help-msg-note">Written option=value in a DASH| line, as in the Edit panel. Booleans are true or false.</p>
@@ -1826,16 +1842,6 @@ function initComponent_panel_help(vue) {
                     <template v-else>
                         <h3 class="help-sec">How</h3>
                         <ul class="help-notes"><li v-for="n in tile.notes" :key="n">{{n}}</li></ul>
-                        <template v-if="tile.samples">
-                            <h3 class="help-sec">Bindings, for example</h3>
-                            <div class="help-bindings">
-                                <template v-for="b in tile.samples" :key="b.keys || b.pad">
-                                    <code>{{b.keys !== undefined ? 'keys=' + b.keys : 'pad=' + b.pad}}</code>
-                                    <span class="teleplot-js-inputs help-binding-glyphs"><template v-for="(e, ei) in bindingEntries(b)" :key="ei"><span v-if="ei" class="help-binding-sep">,</span><template v-if="e.hold.length">${INPUT_GLYPHS("e.hold")}<span class="teleplot-js-inputs-and">+</span></template>${INPUT_GLYPHS("[e.plus]")}<template v-if="e.minus"><span class="help-binding-sep">/</span>${INPUT_GLYPHS("[e.minus]")}</template></template></span>
-                                    <span class="help-binding-what">{{b.what}}</span>
-                                </template>
-                            </div>
-                        </template>
                         <p v-if="tile.keys" class="help-keys-line"><kbd v-for="k in tile.keys" :key="k">{{k}}</kbd></p>
                         <button v-if="tile.action" class="help-primary" @click="run(tile.action)">{{tile.actionLabel}}</button>
                     </template>
@@ -1998,11 +2004,9 @@ function initComponent_panel_help(vue) {
         .help-opts { margin-top: 0.7rem; }
         .help-opts > b { font-family: var(--help-mono); font-size: 0.9rem; }
         .help-keys-line { display: flex; gap: 0.3rem; }
-        .help-bindings { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.6rem; align-items: center; margin-bottom: 0.6rem; }
-        .help-bindings code { grid-column: 1 / -1; margin-top: 0.35rem; font-size: 0.8rem; overflow-wrap: anywhere; }
-        .help-binding-glyphs { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; }
+        .help-binding-glyphs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; margin: 0.2rem 0 0.4rem; }
         .help-binding-sep { opacity: 0.6; }
-        .help-binding-what { font-size: 0.85rem; opacity: 0.85; }
+        .help-binding-or { margin: 0 0.3rem; font-size: 0.8rem; opacity: 0.6; }
         .help-setup { margin: 0.2rem 0 0.6rem; font-size: 0.9rem; }
         .help-setup > :not(summary) { margin-top: 0.4rem; }
 
@@ -2193,6 +2197,8 @@ function initComponent_panel_help(vue) {
             currentSender() { return this.senders.find((s) => s.id == this.sender); },
             tryParts() { return this.parts(this.tryText); },
             tile() { return this.open && this.open.tile ? tileById[this.open.tile] : null; },
+            // A tile whose messages declare commands: sent by the pretend device, useless while CMD is off
+            commandTile() { return !!this.tile && (this.tile.family == 'control' || this.tile.id == 'bindings'); },
             // The sheets before and after the one shown, in the order of the gallery (tiles by family, then the concepts): {prev, next}
             neighbours() {
                 const list = this.tile ? HELP_FAMILIES.flatMap((f) => tilesByFamily[f.id]).map((t) => ({ kind: "tile", id: t.id, title: t.title }))
@@ -2266,7 +2272,7 @@ function initComponent_panel_help(vue) {
             hoverTip(code) { const p = this.hoverPart(code); return p && (HELP_PART_TIPS[p.label] || HELP_PART_TIPS[p.kind] || ""); },
             // From the gallery, where it was is kept: back() goes back there
             leaveGallery() { if (!this.open && this.$refs.scroll) this.galleryScroll = this.$refs.scroll.scrollTop; },
-            bindingEntries(sample) { return helpBindingEntries(Vue.toRaw(this.TP).commands.inputs, sample); },
+            bindingsOf(code) { return helpBindingsOf(Vue.toRaw(this.TP).commands.inputs, code); },
             openTile(id) { this.leaveGallery(); this.query = ""; this.hover = null; this.open = { tile: id }; this.top(); },
             openConcept(id) { this.leaveGallery(); this.query = ""; this.open = { concept: id }; this.top(); },
             go(place) { if (place) (place.kind == "tile" ? this.openTile(place.id) : this.openConcept(place.id)); },

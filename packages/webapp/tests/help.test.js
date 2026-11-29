@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { loadTeleplot } = require('../../teleplot-js/tests/helpers/load');
 
 const code = fs.readFileSync(path.join(__dirname, '..', 'components', 'panel-help.js'), 'utf8');
-const { HELP_EXAMPLES, HELP_SHORTCUTS, HELP_TILES, HELP_FAMILIES, HELP_CONCEPTS, HELP_SENDERS, helpLine, helpDescribe, helpPicture, helpParts, HELP_PART_TIPS, helpVary, helpFill, helpShort, helpViewOptions, HELP_PROPERTIES, helpSend, helpDevice, helpLib, helpPython, helpSerialLine, helpBindingEntries } = new Function(code + '\nreturn { helpBindingEntries, helpLib, helpPython, helpSerialLine, helpSend, helpDevice, HELP_PROPERTIES, helpViewOptions, helpShort, helpVary, helpFill, HELP_EXAMPLES, HELP_SHORTCUTS, HELP_TILES, HELP_FAMILIES, HELP_CONCEPTS, HELP_SENDERS, helpLine, helpDescribe, helpPicture, helpParts, HELP_PART_TIPS };')();
+const { HELP_EXAMPLES, HELP_SHORTCUTS, HELP_TILES, HELP_FAMILIES, HELP_CONCEPTS, HELP_SENDERS, helpLine, helpDescribe, helpPicture, helpParts, HELP_PART_TIPS, helpVary, helpFill, helpShort, helpViewOptions, HELP_PROPERTIES, helpSend, helpDevice, helpLib, helpPython, helpSerialLine, helpBindingsOf } = new Function(code + '\nreturn { helpBindingsOf, helpLib, helpPython, helpSerialLine, helpSend, helpDevice, HELP_PROPERTIES, helpViewOptions, helpShort, helpVary, helpFill, HELP_EXAMPLES, HELP_SHORTCUTS, HELP_TILES, HELP_FAMILIES, HELP_CONCEPTS, HELP_SENDERS, helpLine, helpDescribe, helpPicture, helpParts, HELP_PART_TIPS };')();
 const tile = (id) => HELP_TILES.find(t => t.id == id);
 // {now} in a message is the time of the page: here a fixed one (the time the expectations use)
 const NOW = 1627551892437;
@@ -159,6 +159,7 @@ test('each tile shows what it says by itself, on a fresh page: it never needs wh
         actions: ['Live: current-value[Commands](reset)'],
         joystick: ['Live: joystick[](cmd_vel)'],
         inputs: ['Live: joystick[](cmd_vel) current-value[Commands](dock)'],
+        bindings: ['Live: joystick[](drive) joystick[](lift) current-value[Commands](gain,horn,lights)'],
         pose: ['Live: 2d[](target)'],
     };
     assert.deepEqual(Object.keys(expected).sort(), HELP_TILES.filter(t => t.examples).map(t => t.id).sort(), 'every tile is checked');
@@ -310,17 +311,17 @@ test('shortcuts listed in the help exist in the top menu', () => {
 });
 
 
-test('the binding samples of "Drive with keys" are understood, and drawn with their hold', () => {
-    const T = loadTeleplot(), samples = tile('bindings').samples;
-    assert.ok(samples.some(b => b.keys) && samples.some(b => b.pad));
-    for (const b of samples) {
-        const entries = helpBindingEntries(T.commands.inputs, b);
-        assert.ok(entries.length > 0 && entries.every(e => e.plus.label), b.keys || b.pad);
-        assert.equal(entries.some(e => e.hold.length), (b.keys || b.pad).includes('&'), (b.keys || b.pad) + ': hold');
-        // The same text in an ATTR line gives the same bindings
-        T.parseDataText('ATTR|s' + samples.indexOf(b) + '|write|' + (b.keys !== undefined ? 'keys=' + b.keys : 'pad=' + b.pad));
+test('a card draws the keys and controls its ATTR line binds, with their hold', () => {
+    const T = loadTeleplot(), inputs = T.commands.inputs;
+    for (const ex of tile('bindings').examples) {
+        const bound = helpBindingsOf(inputs, ex.code);
+        assert.deepEqual(bound.map(b => b.source), ['keys', 'pad'], ex.code);
+        for (const b of bound) assert.ok(b.entries.length && b.entries.every(e => e.plus.label), ex.code);
     }
-    assert.equal(helpBindingEntries(T.commands.inputs, { pad: 'rb&-ls.y' })[0].hold[0].label, 'RB');
+    const lift = helpBindingsOf(inputs, tile('bindings').examples[1].code);
+    assert.deepEqual(lift.map(b => b.entries[0].hold.map(g => g.label)), [['Shift'], ['RB']]);
+    assert.deepEqual(helpBindingsOf(inputs, 'ATTR|x|write|keys=c'), [], 'a wrong binding draws nothing');
+    assert.deepEqual(helpBindingsOf(inputs, 'speed:1'), []);
 });
 
 test('the gallery starts with one number; every tile has a family, a picture, and what it needs', () => {
@@ -330,7 +331,7 @@ test('the gallery starts with one number; every tile has a family, a picture, an
     for (const t of HELP_TILES) {
         assert.ok(HELP_FAMILIES.some(f => f.id == t.family), t.id + ': family');
         assert.ok(t.title && t.sub && t.notes && t.notes.length && t.picture, t.id + ': text and picture');
-        if (t.family == 'page') assert.ok(!t.examples && (t.keys || t.action), t.id + ': a tile of the page has no message');
+        if (t.family == 'page') assert.ok((t.keys || t.action) && (!t.examples || t.id == 'bindings'), t.id + ': a tile of the page has no message (but the one to try keys)');
         else assert.ok(t.examples.length > 0, t.id + ': lines to send');
     }
     for (const c of HELP_CONCEPTS) assert.ok(c.title && c.text.length && c.schema, c.id);
