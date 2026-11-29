@@ -46,7 +46,7 @@ _CALL_ID_SETTING = 0xFFFF
 _FILE_MAGIC = bytes([0x54, 0x50, 0x4C, 0x54, 0x0A, 0x01, 0x00, 0x00])
 
 (A_NAME, A_UNIT, A_COLOR, A_AUTOPLOT, A_TIMEOUT, A_SHAPE, A_LABEL, A_LOG, A_FRAME, A_RANGE, A_STACK, A_WRITE, _A_RETIRED, A_ARGS,
- A_DESC, A_TITLE, A_PIXELS, A_MOMENT) = range(18)  # (12: retired, the texts a setting can take are an enum structure: S_ENUM)
+ A_DESC, A_TITLE, A_PIXELS, A_MOMENT, A_INPUTS) = range(19)  # (12: retired, the texts a setting can take are an enum structure: S_ENUM)
 S_CLIENT_NAME, S_DASHBOARD, S_ATTR = 1, 2, 10
 (S_NUMBER, S_NUMBER_2D, S_NUMBER_3D, S_TEXT, S_IMAGE, S_POSITION, S_ROTATION, S_QUATERNION, S_COLOR_STR, S_COLOR_RGB, S_OPACITY,
  S_SIZE, S_TEXTURE, S_INTRINSICS, S_DISTORTION, S_CLOUD, S_FLOAT64, S_VECTOR, S_SHAPE_TEXT, S_LINE_WIDTH, S_THRESHOLD, S_CALL,
@@ -741,6 +741,8 @@ class Teleplot:
             return struct.pack("<BBBdHHB", kind, write_type, flags, math.nan if step is None else step, rate, hold, axes)
         if code == A_PIXELS:
             return struct.pack("<ddB", value[0], value[1], 0 if value[2] else 1)  # flags: 1 = not a depth map
+        if code == A_INPUTS:
+            return _cstr(value[0][:_MAX_ATTR_TEXT]) + _cstr(value[1][:_MAX_ATTR_TEXT])
         raise ValueError(code)
 
     def _keep_dashboard_line(self, line):  # (lock held) kept to be sent again: replaces the line of its path; "none" forgets what it removes
@@ -953,7 +955,7 @@ class Teleplot:
             for code, key in ((A_TITLE, "title"), (A_DESC, "desc"), (A_COLOR, "color")):
                 if a.get(code):
                     line += "|%s=%s" % (key, _escape(a[code], "%|,=:\n\r"))
-            return line + ("|confirm" if flags & 1 else "") + ("|longpress" if flags & 2 else "")
+            return line + ("|confirm" if flags & 1 else "") + ("|longpress" if flags & 2 else "") + self._text_inputs(a)
         line = "ATTR|%s|write=%s" % (entry.name, _WRITE_TYPES[write_type])
         rng = a.get(A_RANGE) or (None, None)
         for side, key in zip(rng, ("min", "max")):
@@ -970,7 +972,12 @@ class Teleplot:
         for code, key in ((A_UNIT, "unit"), (A_DESC, "desc")):
             if a.get(code):
                 line += "|%s=%s" % (key, _escape(a[code], "%|,=:\n\r"))
-        return line
+        return line + self._text_inputs(a)
+
+    @staticmethod
+    def _text_inputs(a):  # keys= and pad= of a command, as given
+        keys, pad = a.get(A_INPUTS) or ("", "")
+        return ("|keys=" + keys if keys else "") + ("|pad=" + pad if pad else "")
 
     def _text_sample(self, entry, kind, ns, values):  # (lock held) the line of a sample
         if entry.dirty:
@@ -1757,6 +1764,14 @@ class Param:
     def axes(self, bits):
         return self._set(_axes=int(bits))
 
+    def keys(self, text):
+        """Keys that drive it in the page (doc/telecmd.md "Keys and controllers"): "KeyW:KeyS,KeyA:KeyD", "+:-" """
+        return _inputs(self._tp, self._index, self, keys=str(text))
+
+    def pad(self, text):
+        """Controls of a controller that drive it: "rb&-ls.y,rb&-rs.x", "up:down" """
+        return _inputs(self._tp, self._index, self, pad=str(text))
+
     def onChange(self, fn):
         """fn(value) is called before a value the page wrote is applied: Teleplot.error("why") (or an exception) refuses it"""
         self._on_change = fn
@@ -1840,6 +1855,14 @@ class Param:
             self.value = self._kind_of(zero) if self._kind_of in (tuple, list) else zero
 
 
+def _inputs(tp, index, chain, keys=None, pad=None):  # keys= and pad= of a command: one attribute holds both
+    with tp._lock:
+        e = tp._entries[index]
+        old = e.attrs.get(A_INPUTS) or ("", "")
+        tp._attr(e, A_INPUTS, (old[0] if keys is None else keys, old[1] if pad is None else pad))
+    return chain
+
+
 class Action:
     """An action the page may call; a decorator when it was given no handler"""
 
@@ -1874,6 +1897,14 @@ class Action:
     def longpress(self, v=True):
         self._flags = (self._flags | 2) if v else (self._flags & ~2)
         return self._declare()
+
+    def keys(self, text):
+        """A key that calls it ("k", "Space")"""
+        return _inputs(self._tp, self._index, self, keys=str(text))
+
+    def pad(self, text):
+        """A control of a controller that calls it ("a")"""
+        return _inputs(self._tp, self._index, self, pad=str(text))
 
     def arg(self, a):
         self._args.append(a)

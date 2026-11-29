@@ -485,13 +485,14 @@ Angles in radians. Frame of the scene: x forward, y left, z up.
 ### `Teleplot::Param<T>` (chainable; what `param()` returns)
 
 `range(min, max)`, `min(v)`, `max(v)`, `step(s)`, `unit(text)`, `desc(text)`, `enumValues(list)` (its enum: the texts it can take, `#caption`), `rate(hz)`, `hold(ms)` (an int or a `std::chrono` duration),
-`axes(X | Y | Yaw)`, `onChange(fn(value const&) → Result)`. Variable types: `float`, `double`, integers, `bool`, `std::string` (micro:
+`axes(X | Y | Yaw)`, `keys(text)` and `pad(text)` (the keys and controller controls that drive it: [telecmd.md](telecmd.md) "Keys
+and controllers"), `onChange(fn(value const&) → Result)`. Variable types: `float`, `double`, integers, `bool`, `std::string` (micro:
 `char[N]`), `Number2D` (xy), `Number3D` (xyz), `Pose2D` (pose2d). A written number is clamped to the range and rounded to the step;
 a text outside the choices is refused.
 
 ### `Teleplot::Action`, `Teleplot::Arg`, `Teleplot::Args`
 
-- `Action`: `title(text)`, `desc(text)`, `color(text)`, `confirm()`, `longpress()`, `arg(Arg)`.
+- `Action`: `title(text)`, `desc(text)`, `color(text)`, `confirm()`, `longpress()`, `keys(text)`, `pad(text)`, `arg(Arg)`.
 - `Arg(name[, Arg::Type])`: `optional()`, `defaultValue(v)`, `range(min, max)`, `step(s)`, `unit(text)`, `enumValues(list)`, `desc(text)`.
 - `Args`: `has`, `number`, `flag`, `text`, `xy`, `xyz`, `pose2d`, `call()` (full).
 

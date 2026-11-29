@@ -407,6 +407,9 @@ public:
         Param& rate(double hz) { if (p_) { p_->rate = static_cast<uint16_t>(hz); } return *this; }
         Param& hold(int ms) { if (p_) { p_->hold = static_cast<uint16_t>(ms); } return *this; }
         Param& axes(uint8_t bits) { if (p_) { p_->axes = bits; } return *this; }
+        // Keys and controller controls that drive it in the page (doc/telecmd.md "Keys and controllers"): "KeyW:KeyS,KeyA:KeyD", "rb&-ls.y,rb&-rs.x". Kept as pointers.
+        Param& keys(const char* v) { if (p_) { p_->keys = v; } return *this; }
+        Param& pad(const char* v) { if (p_) { p_->pad = v; } return *this; }
         // Called before a value the page wrote is applied: return error("why") to refuse it (nothing changes)
         Param& onChange(Result (*fn)(T const&)) { if (p_) { p_->onChange = reinterpret_cast<void (*)()>(fn); } return *this; }
     private:
@@ -423,6 +426,8 @@ public:
         Action& color(const char* v) { if (a_) { a_->color = v; } return *this; }
         Action& confirm(bool v = true) { if (a_) { a_->confirm = v; } return *this; }
         Action& longpress(bool v = true) { if (a_) { a_->longpress = v; } return *this; }
+        Action& keys(const char* v) { if (a_) { a_->keys = v; } return *this; } // A key ("k", "Space") and a control ("a") that call it
+        Action& pad(const char* v) { if (a_) { a_->pad = v; } return *this; }
         Action& arg(Arg a) { if (a_ && room_(a_->argCount, TELEPLOT_MAX_ARGS)) { a_->args[a_->argCount++] = a; } return *this; }
     private:
         friend class Teleplot;
@@ -612,6 +617,8 @@ private:
         const char* unit;
         const char* desc;
         const char* const* choices;
+        const char* keys;
+        const char* pad;
         Time choicesT;           // the time of its enum, taken when it is first declared (sent again with it)
         void (*onChange)();
         bool (*write)(Param_&, const char* value, char* why);
@@ -634,9 +641,11 @@ private:
         Arg args[TELEPLOT_MAX_ARGS];
         uint8_t argCount;
         bool confirm, longpress;
+        const char* keys;
+        const char* pad;
         long lastCall;
         Result last;
-        Action_() : name(0), title(0), desc(0), color(0), handler(0), argCount(0), confirm(false), longpress(false), lastCall(-1) {}
+        Action_() : name(0), title(0), desc(0), color(0), handler(0), argCount(0), confirm(false), longpress(false), keys(0), pad(0), lastCall(-1) {}
     };
     struct StackSlot_ { const char* name; char path[TELEPLOT_STACK_SIZE]; Time last; };
     struct Output_ {
@@ -1235,6 +1244,8 @@ private:
         if (p.axes) { puts_("|axes="); bool first = true; const char* names[3] = { "x", "y", "yaw" }; for (int i = 0; i < 3; ++i) { if (p.axes & (1 << i)) { if (!first) { put_(','); } puts_(names[i]); first = false; } } }
         if (p.unit) { puts_("|unit="); escaped_(p.unit, "%|,=:\n\r"); }
         if (p.desc) { puts_("|desc="); escaped_(p.desc, "%|,=:\n\r"); }
+        if (p.keys) { puts_("|keys="); puts_(p.keys); }
+        if (p.pad) { puts_("|pad="); puts_(p.pad); }
         lineEnd_();
         if (p.count) { // The texts it can take: its enum, with the time of its first declaration (sent again, it is the same sample)
             if (p.choicesT.ns == 0) { p.choicesT = now_(); if (p.choicesT.ns == 0) { p.choicesT.ns = 1; } }
@@ -1249,6 +1260,8 @@ private:
         if (a.color) { puts_("|color="); escaped_(a.color, "%|,=:\n\r"); }
         if (a.confirm) { puts_("|confirm"); }
         if (a.longpress) { puts_("|longpress"); }
+        if (a.keys) { puts_("|keys="); puts_(a.keys); }
+        if (a.pad) { puts_("|pad="); puts_(a.pad); }
         lineEnd_();
         for (uint8_t i = 0; i < a.argCount; ++i) {
             Arg const& g = a.args[i];

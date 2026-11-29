@@ -536,6 +536,9 @@ public:
         Param& hold(std::chrono::milliseconds v) { return set_([=](ParamBase_& p) { p.hold = static_cast<std::uint16_t>(std::clamp<long long>(v.count(), 0, 65535)); }); }
         Param& hold(int ms) { return hold(std::chrono::milliseconds(ms)); }
         Param& axes(std::uint8_t bits) { return set_([=](ParamBase_& p) { p.axes = bits; }); }
+        // Keys and controller controls that drive it in the page (doc/telecmd.md "Keys and controllers"): "KeyW:KeyS,KeyA:KeyD", "rb&-ls.y,rb&-rs.x"
+        Param& keys(std::string_view v) { tp_->inputs_(index_, v, std::nullopt); return *this; }
+        Param& pad(std::string_view v) { tp_->inputs_(index_, std::nullopt, v); return *this; }
         // Called before a value the page wrote is applied: return error("why") to refuse it (nothing changes)
         Param& onChange(std::function<Result(T const&)> fn) { std::lock_guard<Lock_> g(tp_->lock_); impl_->onChange = std::move(fn); return *this; }
     private:
@@ -555,6 +558,8 @@ public:
         Action& color(std::string_view v) { tp_->attrText_(index_, ATTR_COLOR, v); return *this; }
         Action& confirm(bool v = true) { return flag_(1, v); }
         Action& longpress(bool v = true) { return flag_(2, v); }
+        Action& keys(std::string_view v) { tp_->inputs_(index_, v, std::nullopt); return *this; } // A key ("k", "Space") and a control ("a") that call it
+        Action& pad(std::string_view v) { tp_->inputs_(index_, std::nullopt, v); return *this; }
         Action& arg(Arg a) { tp_->actionArg_(index_, impl_, std::move(a)); return *this; }
     private:
         friend class Teleplot;
@@ -817,7 +822,7 @@ private:
     static constexpr std::uint32_t NONE_ = 0xFFFFFFFF;
     enum : std::uint8_t {
         ATTR_NAME = 0, ATTR_UNIT = 1, ATTR_COLOR = 2, ATTR_AUTOPLOT = 3, ATTR_DATA_TIMEOUT = 4, ATTR_SHAPE = 5, ATTR_LABEL = 6, ATTR_LOG = 7,
-        ATTR_FRAME = 8, ATTR_RANGE = 9, ATTR_STACK = 10, ATTR_WRITE = 11, ATTR_ARGS = 13, ATTR_DESC = 14, ATTR_TITLE = 15, ATTR_MOMENT = 17, // (12: retired)
+        ATTR_FRAME = 8, ATTR_RANGE = 9, ATTR_STACK = 10, ATTR_WRITE = 11, ATTR_ARGS = 13, ATTR_DESC = 14, ATTR_TITLE = 15, ATTR_MOMENT = 17, ATTR_INPUTS = 18, // (12: retired)
         ATTR_PIXELS = 16,
     };
     enum : std::uint8_t {
@@ -926,6 +931,7 @@ private:
         bool isShape = false, userLabel = false, oneThread = false, precise = false;
         std::uint8_t shapeType = 0;
         double rangeMin = std::nan(""), rangeMax = std::nan(""), maxRate = 0, sizeZ = 1;
+        std::string inputKeys, inputPad; // Keys and controller of a command (ATTR_INPUTS holds both)
         std::atomic<int> nonBlocking{-1}; // -1: as the options say
         std::thread::id owner;
         bool owned = false;
@@ -1151,6 +1157,17 @@ private:
             data = Bytes_().f64(e.rangeMin).f64(e.rangeMax);
         }
         attrBytes_(index, ATTR_RANGE, std::move(data));
+    }
+    void inputs_(std::uint32_t index, std::optional<std::string_view> keys, std::optional<std::string_view> pad) {
+        std::vector<std::byte> data;
+        {
+            std::lock_guard<Lock_> g(lock_);
+            Entry_& e = entries_[index];
+            if (keys) { e.inputKeys = std::string(keys->substr(0, std::min(keys->size(), MAX_ATTR_TEXT_))); }
+            if (pad) { e.inputPad = std::string(pad->substr(0, std::min(pad->size(), MAX_ATTR_TEXT_))); }
+            data = Bytes_().str(e.inputKeys).str(e.inputPad);
+        }
+        attrBytes_(index, ATTR_INPUTS, std::move(data));
     }
     void shape_(std::uint32_t index, ShapeType type, std::string_view url) {
         { std::lock_guard<Lock_> g(lock_); entries_[index].isShape = true; entries_[index].shapeType = type; }

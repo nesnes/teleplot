@@ -148,6 +148,48 @@ under the pad. In binary it is the same call answer as a refused setting (`CALL_
 value sent on release, should always be accepted. The robot sample does this: `cmd_vel` is refused unless it is in manual mode,
 motors on.
 
+### Keys and controllers
+
+The device can also say which keys of the keyboard and which controls of a game controller drive a command (decided with the user
+2026-11-29 over two rounds of mock-ups). They are additions: every command can still be done on the screen.
+
+```
+ATTR|cmd_vel|write=pose2d|axes=x,yaw|rate=20|hold=200|keys=KeyW:KeyS,KeyA:KeyD|pad=rb&-ls.y,rb&-rs.x
+ATTR|robot.dock|action|longpress|keys=k|pad=a
+ATTR|speed_limit|write|min=0|max=2|step=0.1|keys=+:-|pad=up:down
+```
+
+- `keys=` and `pad=`: entries separated by commas; an entry is one name (a button) or `plus:minus` (an axis, or the two ways of a
+  step). For a continuous setting the entries are its axes, in order (`axes=x,yaw`: forward, then turn; a pose2d without `axes`: x,
+  y, yaw; a number: one).
+- A key is named either way, which the page tells apart: a browser **code** (`KeyW`, `Digit1`, `Minus`, `ArrowUp`, `Space`, `Enter`,
+  `F1`... exact case) is a **place** on the keyboard, named after a US keyboard: `KeyW` is under the same finger everywhere (the key
+  printed Z on AZERTY). Anything else is a **character** (`a`, `+`, `é`): the key that types it, case and Shift ignored, wherever it
+  is. The page always draws each user's own caps (`navigator.keyboard.getLayoutMap()` in Chromium; elsewhere the US name of a place
+  until it is pressed once). `c`, `KeyC` and `Escape` are refused: commands can always be turned off from the keyboard.
+- Controls of a controller of the standard layout (Gamepad API): buttons `a b x y lb rb lt rt back start ls rs up down left right
+  home` (0 to 1: triggers are analog), axes `ls.x ls.y rs.x rs.y` (-1 to 1, up and left are -). `-` before an axis turns it over:
+  `-ls.y` is + when the stick is pushed up. A dead zone of 0.12 is taken off the sticks.
+- `hold&entry`: the entry only drives while `hold` is held too, a dead-man button, named like the entry (no dedicated key:
+  `rb&-ls.y`, `Space&KeyW:KeyS`).
+  Pressed without its hold, an entry does nothing, and says so: its key or control is crossed out in red where it is drawn, and its
+  hold pulses in amber with "Hold RB to drive" under the joystick (or "Hold Shift" next to the button or the setting), while it is
+  pressed and 1.5 s after (`hints().needs`, `blocked`, `needed`).
+- `:` `,` `&` `|` `%` in a name are written `%XX`. `keys=` or `pad=` empty: none.
+- What they do: a continuous setting is driven while they are held (as by the joystick: `hold()` / `release()`, the rest value when
+  let go); a button calls an action (its arguments are their defaults: one that is needed and has none makes the key do nothing;
+  `confirm`: pressed twice within 3 s, `longpress`: held 1 s), switches a bool, steps a number by its step (1 without one, clamped to
+  its range, from the value asked last), goes to the next (or previous) choice of a text. The keyboard repeats a step by itself; a
+  controller button held repeats after 400 ms, every 120 ms.
+- Keys work while CMD is on, from anywhere on the page but a text field, and never with Ctrl, Alt or Meta. The library listens
+  before anything else (capture on the window): a page shortcut on a bound key gives way while CMD is on (the CMD tooltip lists
+  them). CMD off, keys are the page's again; a control of the controller touched then says "Commands are off" once.
+- Everything is released when the window loses the focus or is hidden; the controller is only read while the page has the focus.
+- Where it shows: the joystick draws each key where it pushes the knob and the sticks (with their holds) on a line under the pad;
+  the values view puts an action's key inside its button (before its title, the controller's after), a setting's after its name; a
+  key or control held lights up, and the knob follows them while they drive. The CMD button's tooltip draws every binding on a
+  keyboard and a controller, one color per command, with the shortcuts that give way (webapp `components/input-map.js`).
+
 ### Binary
 
 - Attributes: `TELEM_ATTR_WRITE` (11) `{KIND[8]} {TYPE[8]} {FLAGS[8]} {STEP[64]} {RATE[16]} {HOLD[16]} {AXES[8]}` (kind: 0 none,
@@ -155,7 +197,8 @@ motors on.
   longpress; step NaN = none; rate and hold 0 = none; axes: a bit per axis, 0 = all), the choices as a `TELEM_DATA_ENUM` section
   (43, the texts separated by line feeds; attribute 12 is retired), `TELEM_ATTR_ARG` (13) `{INDEX[8]} {TYPE[8]} {FLAGS[8]} {MIN[64]} {MAX[64]} {STEP[64]} {NAME} {UNIT}
   {DEFAULT} {CHOICES} {DESC}` (strings null terminated; flags: bit 0 optional; type 0 removes the argument), `TELEM_ATTR_DESC` (14,
-  a string), `TELEM_ATTR_TITLE` (15, a string).
+  a string), `TELEM_ATTR_TITLE` (15, a string), `TELEM_ATTR_INPUTS` (18) `{KEYS} {PAD}` (the texts of `keys=` and `pad=`, as
+  written in text, null terminated; empty: none).
 - A setting: a packet with the **client id of the device** in its header and the usual data section with **the telemetry id the
   device gave** (a device never looks a name up). Time reference 0, ignored.
 - A call: `SECTION_TYPE_CALL` (41) `{TELEM_ID[16]} {CALL_ID[16]} {COUNT[8]}` then per argument `{INDEX[8]} {VALUE}` (number: float64;
@@ -240,7 +283,8 @@ telemetry (`rate` / `hold`): a pad for `xy`, a rocker that springs back for a nu
 vertical), a pad and a rotation rocker for `pose2d` (one stick, up = forward and sideways = turn, when `axes=x,yaw`). Two sticks
 are two joystick views side by side in a row. It is a display view too: a ring shows what the device reports, CMD on or off; CMD
 on adds the knob, which is what the page sends. Released, the knob springs back. Option `keyboard`: off (default), arrows, or
-WASD, read by key position (`event.code`), only while the view has the focus, page shortcuts paused meanwhile.
+WASD, read by key position (`event.code`), only while the view has the focus, page shortcuts paused meanwhile. Keys and controls the
+device bound to it (see "Keys and controllers") work without the focus and are drawn on the pad.
 `suggestViewType` answers `"joystick"` for a writable telemetry with `rate` / `hold`: dragging it, the auto dashboard and
 `DASH|Robot/Drive:joystick:robot.cmd_vel` all make one.
 

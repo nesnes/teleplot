@@ -700,6 +700,33 @@ const HELP_TILES = [
           "Released, the pad sends the rest value (0) a few times, then nothing. Hidden page, lost focus or CMD off: it stops too.",
           "Joystick view options: keyboard (off, arrows, wasd), orientation of the rocker.",
       ] },
+    { id: "inputs", family: "control", title: "Keys and a controller", sub: "drive with them", picture: "inputs",
+      format: ["ATTR|name|write…|keys=key[:key],…|pad=control[:control],…", "ATTR|name|action…|keys=key|pad=control"],
+      fields: [
+          ["keys=", "Keys of the keyboard for a command: one per button, or plus:minus per axis of a joystick, in the order of its axes. While commands are on they work from anywhere on the page (not in a text field), and they are drawn next to its controls, which still work as without them."],
+          ["KeyW", "A key by its place, named as on a US keyboard (KeyW, Digit1, Minus, ArrowUp, Space, Enter, F1…): under the same finger on every keyboard (Z on AZERTY). The page shows each user's own cap."],
+          ["a  +", "A key by the character it types, case and Shift ignored: the same letter on every keyboard, wherever it is."],
+          ["pad=", "Controls of a controller of the standard layout: buttons a, b, x, y, lb, rb, lt, rt, back, start, ls, rs, up, down, left, right, home; axes ls.x, ls.y, rs.x, rs.y."],
+          ["-ls.y", "An axis turned over: up and left are - on a controller, so -ls.y is + when the stick is pushed up."],
+          ["rb&-ls.y", "Only while rb is held too (a dead-man button). The same with keys: Space&KeyW:KeyS."],
+          ["%3A %2C %26", "A key that types : , & (or | %) is written %XX."],
+          ["keys= pad=", "Empty: no more keys, no more controller."],
+      ],
+      examples: [
+        { title: "Keys and sticks", lib: "Teleplot::Pose2D cmdVel;\ntp.param(\"cmd_vel\", &cmdVel).axes(Teleplot::X | Teleplot::Yaw).rate(20).hold(200).keys(\"KeyW:KeyS,KeyA:KeyD\").pad(\"rb&-ls.y,rb&-rs.x\");", py: "cmd_vel = tp.param(\"cmd_vel\", Teleplot.Pose2D(0, 0, 0)).axes(Teleplot.X | Teleplot.Yaw).rate(20).hold(200).keys(\"KeyW:KeyS,KeyA:KeyD\").pad(\"rb&-ls.y,rb&-rs.x\")", picture: "inputs", code: "ATTR|cmd_vel|write=pose2d|axes=x,yaw|rate=20|hold=200|keys=KeyW:KeyS,KeyA:KeyD|pad=rb&-ls.y,rb&-rs.x", note: "W and S forward and back, A and D to turn (by place: Z Q S D on AZERTY); with a controller, RB held and the sticks.", expect: { name: "cmd_vel", write: "pose2d", view: "joystick" } },
+        { title: "You hold W and A", from: "page", code: "cmd_vel:1:0:1", note: "The same as on the joystick: 20 times per second while they are held, then 0:0:0 a few times.", expect: { name: "cmd_vel", input: "1, 0, 1" } },
+        { title: "A button on a key", lib: "tp.action(\"dock\", [](Teleplot::Args const&) { dock(); return Teleplot::ok(); }).title(\"Dock\").longpress().keys(\"k\").pad(\"a\");", py: "@tp.action(\"dock\").title(\"Dock\").longpress().keys(\"k\").pad(\"a\")\ndef dock_action(args):\n    dock()", code: "ATTR|dock|action|title=Dock|longpress|keys=k|pad=a", note: "The key that types k, or A on the controller, held 1 s (longpress).", expect: { name: "dock", action: true } },
+      ], more: [
+        { title: "Steps", lib: "float speedLimit = 1.2f;\ntp.param(\"speed_limit\", &speedLimit).range(0, 2).step(0.1).keys(\"+:-\").pad(\"up:down\");", py: "speed_limit = tp.param(\"speed_limit\", 1.2).range(0, 2).step(0.1).keys(\"+:-\").pad(\"up:down\")", code: "ATTR|speed_limit|write|min=0|max=2|step=0.1|keys=+:-|pad=up:down", note: "+ and - (or the pad up and down) change it by its step.", expect: { name: "speed_limit", write: "number" } },
+        { title: "A switch", lib: "bool motors = false;\ntp.param(\"motors\", &motors).keys(\"m\").pad(\"y\");", py: "motors = tp.param(\"motors\", False).keys(\"m\").pad(\"y\")", code: "ATTR|motors|write=bool|keys=m|pad=y", note: "Each press switches it.", expect: { name: "motors", write: "bool" } },
+      ],
+      notes: [
+          "Hover CMD in the top menu: every key and control bound, on a drawing of your keyboard and of a controller.",
+          "While commands are on, a shortcut of the page on a bound key gives way (Space, S…). C and Esc stay the page's: commands can always be turned off from the keyboard.",
+          "An action with confirm is pressed twice, with longpress held 1 s; its arguments are their defaults (one that is needed and has none: the key does nothing, use the button).",
+          "A text with choices goes to the next one (plus) or the previous one (minus).",
+          "Everything is released when the page loses the focus or is hidden; the controller is read only while the page has it.",
+      ] },
     { id: "pose", family: "control", title: "A pose on the map", sub: "move it, turn it", picture: "pose",
       format: ["ATTR|name|write=pose2d", "name:x:y:angle|xyz"],
       fields: [
@@ -867,6 +894,14 @@ function helpPicture(kind, W = 240, H = 100) {
         + `<circle cx="${W - 134}" cy="21" r="7" fill="var(--hp-ok)"/>` + t(W - 134, 24.5, "✓", 'font-size="9" fill="#fff" text-anchor="middle"')
         + t(10, 60, "stop", 'fill="var(--hp-muted)"') + `<rect x="${W - 120}" y="46" width="110" height="22" rx="5" fill="var(--hp-5)"/>` + t(W - 65, 61, "■ Stop", 'text-anchor="middle" font-size="9" fill="#fff"')
         + `<rect x="10" y="${H - 18}" width="${W * 0.5}" height="12" rx="2" fill="var(--hp-ok)" opacity="0.35"/>` + t(14, H - 9, "#12 ok · 0.4 s", 'font-size="8"');
+    else if (kind == "inputs") { // Keys under the left hand (two held) and a controller with RB and its left stick
+        const key = (x, y, text, on) => `<rect x="${x}" y="${y}" width="20" height="20" rx="4" fill="${on ? "var(--hp-1)" : "var(--hp-bg)"}" stroke="${on ? "var(--hp-1)" : "var(--hp-line)"}" stroke-width="1.4"/>` + t(x + 10, y + 14, text, `font-size="10" font-weight="700" text-anchor="middle"${on ? ' fill="#fff"' : ""}`);
+        const kx = W * 0.08, ky = H * 0.22;
+        s = key(kx + 24, ky, "W", true) + key(kx, ky + 24, "A", true) + key(kx + 24, ky + 24, "S") + key(kx + 48, ky + 24, "D")
+            + `<g transform="translate(${W * 0.5} ${H * 0.12}) scale(${H / 168})"><path d="M78 40 H182 C214 40 230 60 236 88 L246 130 C251 154 232 166 214 152 L188 126 H72 L46 152 C28 166 9 154 14 130 L24 88 C30 60 46 40 78 40 Z" fill="var(--hp-bg)" stroke="var(--hp-line)" stroke-width="3"/>`
+            + `<rect x="162" y="18" width="58" height="16" rx="8" fill="var(--hp-1)"/><circle cx="80" cy="76" r="17" fill="none" stroke="var(--hp-1)" stroke-width="4"/><circle cx="80" cy="66" r="10" fill="var(--hp-1)"/>`
+            + `<circle cx="156" cy="112" r="15" fill="none" stroke="var(--hp-line)" stroke-width="3"/>${[[182, 60], [166, 76], [198, 76], [182, 92]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8" fill="none" stroke="var(--hp-line)" stroke-width="3"/>`).join("")}</g>`;
+    }
     else if (kind == "joystick") s = `<circle cx="${W / 2}" cy="${H / 2}" r="${H * 0.42}" fill="var(--hp-bg)" stroke="var(--hp-line)" stroke-width="2"/><line x1="${W / 2}" y1="${H * 0.1}" x2="${W / 2}" y2="${H * 0.9}" stroke="var(--hp-grid)"/><line x1="${W / 2 - H * 0.42}" y1="${H / 2}" x2="${W / 2 + H * 0.42}" y2="${H / 2}" stroke="var(--hp-grid)"/><circle cx="${W / 2 + 10}" cy="${H / 2 - 16}" r="${H * 0.13}" fill="var(--hp-1)"/>`;
     else if (kind.startsWith("joy-")) { // The shapes of a joystick view: pad, pad + rotation rocker, one stick, rocker, upright rocker
         const ring = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--hp-bg)" stroke="var(--hp-line)" stroke-width="2"/><line x1="${cx}" y1="${cy - r}" x2="${cx}" y2="${cy + r}" stroke="var(--hp-grid)"/><line x1="${cx - r}" y1="${cy}" x2="${cx + r}" y2="${cy}" stroke="var(--hp-grid)"/>`;
@@ -1558,73 +1593,140 @@ function initComponent_panel_help(vue) {
             </div>
             <small>{{currentSender.setupNote}}</small>
         </details>`;
-
-    // The Reference tab (help-reference.js): an index of things by family, a page per thing (a drawing whose parts are named, then a
-    // row per value), and search. A row: its name in words, the call of the language (or of the line), what it does, its default;
-    // opened: the values, more, and an example to send like those of the gallery.
-    const refExampleHTML = (ex) => `${anatomyHTML(`shown(${ex})`, "[]")}${commandHTML(ex)}${resultHTML(`results[${ex}.code]`)}`;
-    const refRowHTML = (row, tagged) => `
-        <div class="ref-row" :class="{open: refOpen == ${row}.id, lit: refLit == ${row}.id}" :id="'ref-' + ${row}.id" @mouseenter="refLit = ${row}.id" @mouseleave="refLit = null">
-            <button class="ref-row-h" :aria-expanded="refOpen == ${row}.id" @click="toggleRow(${row}.id)">
-                <span class="ref-name">{{${row}.name}}<span v-if="${tagged}" class="ref-src" :class="${row}.src == 'view' ? 'view' : 'dev'" :title="${row}.src == 'view' ? 'An option of the view: Edit, or a DASH| line' : 'Sent by your device'">{{${row}.src == 'view' ? 'view' : 'device'}}</span></span>
-                <code class="ref-call" :class="{none: refCallOf(${row}).none}">{{refCallOf(${row}).none ? '—' : refCallOf(${row}).text}}</code>
-                <span class="ref-what">{{${row}.what}}</span><span class="ref-def">{{${row}.def}}</span>
-            </button>
-            <div v-if="refOpen == ${row}.id" class="ref-row-d">
-                <dl class="ref-dl">
-                    <template v-if="${row}.values"><dt>Values</dt><dd>{{${row}.values}}</dd></template>
-                    <template v-if="${row}.def"><dt>Default</dt><dd>{{${row}.def}}</dd></template>
-                    <template v-if="${row}.text && !textSender && !${row}.option"><dt>In a line</dt><dd><code>{{${row}.text}}</code><span v-if="${row}.alt"> (also {{${row}.alt}})</span></dd></template>
-                    <template v-if="${row}.alt && textSender"><dt>Long name</dt><dd><code>{{${row}.alt}}</code></dd></template>
-                    <template v-if="${row}.option"><dt>Where</dt><dd>In the page: Edit, select the view, Display. By your device: a DASH| line (below).</dd></template>
-                    <template v-if="refCallOf(${row}).none"><dt>{{currentSender.name}}</dt><dd>{{textSender ? 'Only in the clients (Python, C++, Arduino).' : 'No call for it: send the line as text.'}}</dd></template>
-                    <template v-if="${row}.note"><dt>Note</dt><dd>{{${row}.note}}</dd></template>
-                    <template v-if="refThingsOn(${row}).length"><dt>On</dt><dd><button v-for="t in refThingsOn(${row})" :key="t.id" class="ref-link" @click="openThing(t.id, ${row}.id)">{{t.title}}</button></dd></template>
-                </dl>
-                <div v-if="refExampleOf(${row})" class="help-msg ref-ex"><template v-for="ex in [refExampleOf(${row})]" :key="ex.code">${refExampleHTML("ex")}</template></div>
-            </div>
-        </div>`;
-    const referenceHTML = `
-              <template v-else>
-                <!-- Searching: the things and the values that match -->
-                <template v-if="query.trim()">
-                    <div v-if="refFound.things.length" class="ref-chips"><button v-for="t in refFound.things" :key="t.id" class="ref-chip" @click="openThing(t.id)">{{t.title}} <small>{{refFamilyById[t.family].title}}</small></button></div>
-                    <h3 v-if="refFound.rows.length" class="help-sec">{{refFound.rows.length}} {{refFound.rows.length > 1 ? 'values' : 'value'}}</h3>
-                    <div v-if="refFound.rows.length" class="ref-rows"><template v-for="row in refFound.rows.slice(0, 80)" :key="row.id">${refRowHTML("row", "false")}</template></div>
-                    <div v-if="!refFound.things.length && !refFound.rows.length" class="help-nothing"><b>Nothing about "{{query.trim()}}"</b><span>Try another word, or the Examples tab.</span></div>
-                </template>
-
-                <!-- A thing: its drawing, then what can be changed -->
-                <article v-else-if="refThing" class="help-sheet ref-page" :key="'r-' + refThing.id">
-                    <nav class="help-crumb"><button @click="refBack()" title="Back to all (Alt+←)"><i class="icofont-simple-left"></i> All</button><span class="help-crumb-place">{{refFamilyById[refThing.family].title}}</span><b v-if="scrolled" class="help-crumb-title">{{refThing.title}}</b></nav>
-                    <div class="help-head"><div><h2 class="help-title">{{refThing.title}}</h2><p class="help-sub">{{refThing.sub}}</p></div></div>
-                    <template v-if="refThing.matrix">
-                        <div class="ref-matrix-wrap"><table class="ref-matrix">
-                            <thead><tr><th></th><th v-for="s in refMatrixData.shapes" :key="s.id"><button class="ref-link" @click="openThing(s.id)">{{s.title}}</button></th></tr></thead>
-                            <tbody><tr v-for="r in refMatrixData.rows" :key="r.row.id"><th>{{r.row.name}}</th><td v-for="(c, i) in r.cells" :key="i"><button v-if="c" class="ref-dot" :title="refMatrixData.shapes[i].title + ': ' + r.row.name" @click="openThing(refMatrixData.shapes[i].id, r.row.id)">●</button></td></tr></tbody>
-                        </table></div>
-                        <p class="help-msg-note">A dot opens that value on the page of the shape.</p>
-                    </template>
-                    <template v-else>
-                        <div v-if="refThing.drawing" class="ref-drawing" v-html="refDrawingOf(refThing)" @click="onDrawing($event, true)" @mouseover="onDrawing($event, false)" @mouseleave="refLit = null"></div>
-                        <p v-if="refThing.mouse" class="help-msg-note ref-mouse">{{refThing.mouse}}</p>
-                        <div v-if="refThingExample" class="help-msg ref-ex"><template v-for="ex in [refThingExample]" :key="ex.code">${refExampleHTML("ex")}</template></div>
-                        <h3 class="help-sec">What can be changed · {{refThingRows.length}}<span v-if="refThing.view" class="ref-legend"><span class="ref-src dev">device</span> sends it <span class="ref-src view">view</span> option</span></h3>
-                        <div class="ref-rows"><template v-for="row in refThingRows" :key="row.id">${refRowHTML("row", "!!refThing.view")}</template></div>
-                    </template>
-                </article>
-
-                <!-- The index: things by family -->
-                <template v-else>
-                    <div class="ref-chips ref-filter"><button v-for="f in refFamilyChoices" :key="f.id" class="ref-chip" :class="{on: refFamily == f.id}" @click="refFamily = f.id">{{f.title}}</button></div>
-                    <template v-for="family in refFamilies" :key="family.id">
-                        <h3 class="help-fam"><b>{{family.title}}</b><span>{{family.sub}}</span></h3>
-                        <div class="ref-things"><button v-for="t in refThingsBy[family.id]" :key="t.id" class="ref-thing" @click="openThing(t.id)"><b>{{t.title}}</b><span>{{t.sub}}</span></button></div>
-                    </template>
-                    <p class="help-msg-note ref-doc">The same reference as a page: doc/reference.md.</p>
-                </template>
-              </template>`;
-
+
+
+    // The Reference tab (help-reference.js): an index of things by family, a page per thing (a drawing whose parts are named, then a
+
+    // row per value), and search. A row: its name in words, the call of the language (or of the line), what it does, its default;
+
+    // opened: the values, more, and an example to send like those of the gallery.
+
+    const refExampleHTML = (ex) => `${anatomyHTML(`shown(${ex})`, "[]")}${commandHTML(ex)}${resultHTML(`results[${ex}.code]`)}`;
+
+    const refRowHTML = (row, tagged) => `
+
+        <div class="ref-row" :class="{open: refOpen == ${row}.id, lit: refLit == ${row}.id}" :id="'ref-' + ${row}.id" @mouseenter="refLit = ${row}.id" @mouseleave="refLit = null">
+
+            <button class="ref-row-h" :aria-expanded="refOpen == ${row}.id" @click="toggleRow(${row}.id)">
+
+                <span class="ref-name">{{${row}.name}}<span v-if="${tagged}" class="ref-src" :class="${row}.src == 'view' ? 'view' : 'dev'" :title="${row}.src == 'view' ? 'An option of the view: Edit, or a DASH| line' : 'Sent by your device'">{{${row}.src == 'view' ? 'view' : 'device'}}</span></span>
+
+                <code class="ref-call" :class="{none: refCallOf(${row}).none}">{{refCallOf(${row}).none ? '—' : refCallOf(${row}).text}}</code>
+
+                <span class="ref-what">{{${row}.what}}</span><span class="ref-def">{{${row}.def}}</span>
+
+            </button>
+
+            <div v-if="refOpen == ${row}.id" class="ref-row-d">
+
+                <dl class="ref-dl">
+
+                    <template v-if="${row}.values"><dt>Values</dt><dd>{{${row}.values}}</dd></template>
+
+                    <template v-if="${row}.def"><dt>Default</dt><dd>{{${row}.def}}</dd></template>
+
+                    <template v-if="${row}.text && !textSender && !${row}.option"><dt>In a line</dt><dd><code>{{${row}.text}}</code><span v-if="${row}.alt"> (also {{${row}.alt}})</span></dd></template>
+
+                    <template v-if="${row}.alt && textSender"><dt>Long name</dt><dd><code>{{${row}.alt}}</code></dd></template>
+
+                    <template v-if="${row}.option"><dt>Where</dt><dd>In the page: Edit, select the view, Display. By your device: a DASH| line (below).</dd></template>
+
+                    <template v-if="refCallOf(${row}).none"><dt>{{currentSender.name}}</dt><dd>{{textSender ? 'Only in the clients (Python, C++, Arduino).' : 'No call for it: send the line as text.'}}</dd></template>
+
+                    <template v-if="${row}.note"><dt>Note</dt><dd>{{${row}.note}}</dd></template>
+
+                    <template v-if="refThingsOn(${row}).length"><dt>On</dt><dd><button v-for="t in refThingsOn(${row})" :key="t.id" class="ref-link" @click="openThing(t.id, ${row}.id)">{{t.title}}</button></dd></template>
+
+                </dl>
+
+                <div v-if="refExampleOf(${row})" class="help-msg ref-ex"><template v-for="ex in [refExampleOf(${row})]" :key="ex.code">${refExampleHTML("ex")}</template></div>
+
+            </div>
+
+        </div>`;
+
+    const referenceHTML = `
+
+              <template v-else>
+
+                <!-- Searching: the things and the values that match -->
+
+                <template v-if="query.trim()">
+
+                    <div v-if="refFound.things.length" class="ref-chips"><button v-for="t in refFound.things" :key="t.id" class="ref-chip" @click="openThing(t.id)">{{t.title}} <small>{{refFamilyById[t.family].title}}</small></button></div>
+
+                    <h3 v-if="refFound.rows.length" class="help-sec">{{refFound.rows.length}} {{refFound.rows.length > 1 ? 'values' : 'value'}}</h3>
+
+                    <div v-if="refFound.rows.length" class="ref-rows"><template v-for="row in refFound.rows.slice(0, 80)" :key="row.id">${refRowHTML("row", "false")}</template></div>
+
+                    <div v-if="!refFound.things.length && !refFound.rows.length" class="help-nothing"><b>Nothing about "{{query.trim()}}"</b><span>Try another word, or the Examples tab.</span></div>
+
+                </template>
+
+
+
+                <!-- A thing: its drawing, then what can be changed -->
+
+                <article v-else-if="refThing" class="help-sheet ref-page" :key="'r-' + refThing.id">
+
+                    <nav class="help-crumb"><button @click="refBack()" title="Back to all (Alt+←)"><i class="icofont-simple-left"></i> All</button><span class="help-crumb-place">{{refFamilyById[refThing.family].title}}</span><b v-if="scrolled" class="help-crumb-title">{{refThing.title}}</b></nav>
+
+                    <div class="help-head"><div><h2 class="help-title">{{refThing.title}}</h2><p class="help-sub">{{refThing.sub}}</p></div></div>
+
+                    <template v-if="refThing.matrix">
+
+                        <div class="ref-matrix-wrap"><table class="ref-matrix">
+
+                            <thead><tr><th></th><th v-for="s in refMatrixData.shapes" :key="s.id"><button class="ref-link" @click="openThing(s.id)">{{s.title}}</button></th></tr></thead>
+
+                            <tbody><tr v-for="r in refMatrixData.rows" :key="r.row.id"><th>{{r.row.name}}</th><td v-for="(c, i) in r.cells" :key="i"><button v-if="c" class="ref-dot" :title="refMatrixData.shapes[i].title + ': ' + r.row.name" @click="openThing(refMatrixData.shapes[i].id, r.row.id)">●</button></td></tr></tbody>
+
+                        </table></div>
+
+                        <p class="help-msg-note">A dot opens that value on the page of the shape.</p>
+
+                    </template>
+
+                    <template v-else>
+
+                        <div v-if="refThing.drawing" class="ref-drawing" v-html="refDrawingOf(refThing)" @click="onDrawing($event, true)" @mouseover="onDrawing($event, false)" @mouseleave="refLit = null"></div>
+
+                        <p v-if="refThing.mouse" class="help-msg-note ref-mouse">{{refThing.mouse}}</p>
+
+                        <div v-if="refThingExample" class="help-msg ref-ex"><template v-for="ex in [refThingExample]" :key="ex.code">${refExampleHTML("ex")}</template></div>
+
+                        <h3 class="help-sec">What can be changed · {{refThingRows.length}}<span v-if="refThing.view" class="ref-legend"><span class="ref-src dev">device</span> sends it <span class="ref-src view">view</span> option</span></h3>
+
+                        <div class="ref-rows"><template v-for="row in refThingRows" :key="row.id">${refRowHTML("row", "!!refThing.view")}</template></div>
+
+                    </template>
+
+                </article>
+
+
+
+                <!-- The index: things by family -->
+
+                <template v-else>
+
+                    <div class="ref-chips ref-filter"><button v-for="f in refFamilyChoices" :key="f.id" class="ref-chip" :class="{on: refFamily == f.id}" @click="refFamily = f.id">{{f.title}}</button></div>
+
+                    <template v-for="family in refFamilies" :key="family.id">
+
+                        <h3 class="help-fam"><b>{{family.title}}</b><span>{{family.sub}}</span></h3>
+
+                        <div class="ref-things"><button v-for="t in refThingsBy[family.id]" :key="t.id" class="ref-thing" @click="openThing(t.id)"><b>{{t.title}}</b><span>{{t.sub}}</span></button></div>
+
+                    </template>
+
+                    <p class="help-msg-note ref-doc">The same reference as a page: doc/reference.md.</p>
+
+                </template>
+
+              </template>`;
+
+
+
     const vueHTML = `
         <div class="help-layout" @mouseup="onMouseUp" @keydown.alt.left.prevent="goBack()">
             <div class="help-tools">

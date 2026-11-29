@@ -158,6 +158,7 @@ test('each tile shows what it says by itself, on a fresh page: it never needs wh
         settings: ['Live: current-value[Commands](speed_limit)'],
         actions: ['Live: current-value[Commands](reset)'],
         joystick: ['Live: joystick[](cmd_vel)'],
+        inputs: ['Live: joystick[](cmd_vel) current-value[Commands](dock)'],
         pose: ['Live: 2d[](target)'],
     };
     assert.deepEqual(Object.keys(expected).sort(), HELP_TILES.filter(t => t.examples).map(t => t.id).sort(), 'every tile is checked');
@@ -535,7 +536,7 @@ test('the messages of the Help come from a pretend device: it applies the settin
 
 test('what the page sends is shown in the conversation of the Control tiles, exactly as the library writes it', () => {
     const page = HELP_TILES.flatMap(t => [...(t.examples || []), ...(t.more || [])].filter(e => e.from == 'page').map(e => [t, e]));
-    assert.deepEqual([...new Set(page.map(([t]) => t.id))], ['settings', 'actions', 'joystick', 'pose'], 'every Control tile shows the requests of the page');
+    assert.deepEqual([...new Set(page.map(([t]) => t.id))], ['settings', 'actions', 'joystick', 'inputs', 'pose'], 'every Control tile shows the requests of the page');
     for (const [t, e] of page) {
         const T = loadTeleplot();
         for (const code of lines(t.id, true)) helpSend(T, code);

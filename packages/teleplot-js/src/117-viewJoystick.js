@@ -7,6 +7,8 @@
  * It is a display too: a ring shows what the device reports, CMD on or off. CMD on adds the knob: what the page sends. Released,
  * it springs back to rest (TELEPLOT.commands.release). Option keyboard: "off" (default), "arrows" or "wasd", read by key position,
  * only while the view has the focus (the page's own shortcuts are told to keep quiet: TELEPLOT.commands.keyboardCaptured).
+ * Keys and controls the device bound to it (026-inputs.js) are drawn where they push the knob, sticks under the pad, while CMD is on:
+ * additions only, the pad works as without them; the knob follows them while they drive.
  */
 class ViewJoystick extends ViewTelemetries {
     constructor(divId, telemetryIdOrNameList, group="default") {
@@ -20,7 +22,7 @@ class ViewJoystick extends ViewTelemetries {
         this.layout.width = 1;
         this.layout.height = 3;
         this.input = TELEPLOT.Vue.markRaw({ pad: [0, 0], rocker: 0, padHeld: false, rockerHeld: false, keys: new Set() }); // What the user holds (-1 to 1)
-        this.state = TELEPLOT.Vue.reactive({ name: "", tip: "", mode: "", on: false, editable: false, why: "", held: false, knob: [0, 0], rocker: 0, reported: [0, 0], reportedRocker: 0, text: "", hasReport: false, keyboard: "off", focused: false, offNotice: false, refused: "" });
+        this.state = TELEPLOT.Vue.reactive({ name: "", tip: "", mode: "", on: false, editable: false, why: "", held: false, knob: [0, 0], rocker: 0, reported: [0, 0], reportedRocker: 0, text: "", hasReport: false, keyboard: "off", focused: false, offNotice: false, refused: "", inputs: null });
         this.telem = undefined;
     }
 
@@ -125,6 +127,32 @@ class ViewJoystick extends ViewTelemetries {
         return { pad: ViewJoystick.inCircle(side, forward), rocker: 0 };
     }
 
+    /*
+     * Where the bindings of a setting are drawn (026-inputs.js hints): {up, down, left, right, rockerMinus, rockerPlus, sticks, holds},
+     * glyph lists; sticks: [{glyphs, word}] (an axis of a stick is not a direction). null when there is nothing to draw.
+     */
+    static placeInputs(mode, hints, type) {
+        if(!hints || !hints.continuous) return null;
+        let out = { up: [], down: [], left: [], right: [], rockerMinus: [], rockerPlus: [], sticks: [], holds: [], needs: hints.needs || [] };
+        let base = mode === "vrocker" ? "rocker" : mode;
+        // Axis -> [where plus goes, where minus goes]
+        let places = base === "pad" ? { x: ["right", "left"], y: ["up", "down"] }
+            : base === "stick" ? { x: ["up", "down"], yaw: ["left", "right"] }
+            : base === "pad+rocker" ? { x: ["up", "down"], y: ["left", "right"], yaw: ["rockerMinus", "rockerPlus"] } // (the rocker: left = +yaw)
+            : { value: ["rockerPlus", "rockerMinus"] };
+        let words = type === "pose2d" ? { x: "forward", y: "sideways", yaw: "turn" } : type === "xy" ? { x: "x", y: "y" } : { value: "" };
+        let seen = new Set();
+        for(let source of ["keys", "pad"]) for(let entry of (hints[source] || [])) {
+            for(let hold of entry.hold) if(!seen.has(source + hold.name)) { seen.add(source + hold.name); out.holds.push(hold); }
+            if(entry.analog) { out.sticks.push({ glyphs: [entry.plus], word: words[entry.axis] || entry.axis }); continue; }
+            let place = places[entry.axis];
+            if(!place) continue;
+            out[place[0]].push(entry.plus);
+            if(entry.minus) out[place[1]].push(entry.minus);
+        }
+        return out;
+    }
+
     // ------------------------------------------------------------------ Update
 
     update() {
@@ -143,12 +171,16 @@ class ViewJoystick extends ViewTelemetries {
         let base = mode === "vrocker" ? "rocker" : mode;
         let place = ViewJoystick.toPlace(base, reported ? reported.value : 0, range);
         let held = TELEPLOT.commands.isHeld(telem);
+        let I = TELEPLOT.commands.inputs;
+        let inputs = on ? ViewJoystick.placeInputs(mode, I.hints(telem), declaration.type) : null;
+        let driven = held && I.isDriving(telem) && !this.input.padHeld && !this.input.rockerHeld && !this.input.keys.size ? I.drivenValue(telem) : undefined;
+        if(driven !== undefined) { let by = ViewJoystick.toPlace(base, driven, range); this.input.pad = ViewJoystick.inCircle(by.pad[0], by.pad[1]); this.input.rocker = by.rocker; } // (two keys at once: drawn on the edge)
         if(!on || why) { this.input.padHeld = this.input.rockerHeld = false; this.input.keys.clear(); }
         let refusal = on ? TELEPLOT.commands.refusal(telem) : undefined; // (the device answers err to what it cannot apply)
         let next = { name: telem.getAttribute(TELEPLOT.protocol.TELEM_ATTR_NAME) || String(telem.id), tip: TELEPLOT.view.telemetryTip(telem), mode, on, editable: on && why === "", why, held,
             refused: refusal ? refusal.reason : "",
             knob: held ? this.input.pad.slice() : [0, 0], rocker: held ? this.input.rocker : 0, reported: place.pad, reportedRocker: place.rocker, hasReport: reported !== undefined,
-            text: reported ? TELEPLOT.commands.formatValue(declaration.type, reported.value) : "", keyboard: this.options.keyboard };
+            text: reported ? TELEPLOT.commands.formatValue(declaration.type, reported.value) : "", keyboard: this.options.keyboard, inputs };
         for(let key in next) if(JSON.stringify(state[key]) !== JSON.stringify(next[key])) state[key] = next[key];
         if(state.focused && (!next.editable || next.keyboard === "off")) TELEPLOT.commands.keyboardCaptured = false;
     }
@@ -257,14 +289,26 @@ class ViewJoystick extends ViewTelemetries {
                         v-on:pointerdown="padDown" v-bind:title="state.why || ''">
                         <div v-if="state.on" class="teleplot-js-joystick-knob" v-bind:style="{left: (50 + state.knob[0] * 50) + '%', top: (50 - state.knob[1] * 50) + '%'}"></div>
                         <div v-if="state.hasReport" class="teleplot-js-joystick-report" v-bind:style="{left: (50 + state.reported[0] * 50) + '%', top: (50 - state.reported[1] * 50) + '%'}" title="What the device reports"></div>
+                        <template v-if="state.inputs">
+                            <span v-for="side in ['up', 'down', 'left', 'right']" v-bind:key="side" v-show="state.inputs[side].length" class="teleplot-js-inputs teleplot-js-joystick-edge" v-bind:class="'teleplot-js-joystick-edge-' + side">${TELEPLOT.commands.inputs.glyphsHTML("state.inputs[side]")}</span>
+                        </template>
                     </div>
                     <div v-if="state.mode == 'pad+rocker' || state.mode == 'rocker' || state.mode == 'vrocker'" class="teleplot-js-joystick-rocker"
                         v-bind:class="{'teleplot-js-joystick-held': state.held, 'teleplot-js-joystick-refusing': state.held && state.refused}" v-on:pointerdown="rockerDown" v-bind:title="state.mode == 'pad+rocker' ? 'Rotation' : ''">
                         <div v-if="state.on" class="teleplot-js-joystick-rocker-knob" v-bind:style="state.mode == 'vrocker' ? {top: (50 - state.rocker * 50) + '%'} : {left: (50 + state.rocker * 50) + '%'}"></div>
                         <div v-if="state.hasReport" class="teleplot-js-joystick-rocker-report" v-bind:style="state.mode == 'vrocker' ? {top: (50 - state.reportedRocker * 50) + '%'} : {left: (50 + state.reportedRocker * 50) + '%'}"></div>
+                        <template v-if="state.inputs">
+                            <span v-show="state.inputs.rockerMinus.length" class="teleplot-js-inputs teleplot-js-joystick-end teleplot-js-joystick-end-minus">${TELEPLOT.commands.inputs.glyphsHTML("state.inputs.rockerMinus")}</span>
+                            <span v-show="state.inputs.rockerPlus.length" class="teleplot-js-inputs teleplot-js-joystick-end teleplot-js-joystick-end-plus">${TELEPLOT.commands.inputs.glyphsHTML("state.inputs.rockerPlus")}</span>
+                        </template>
                     </div>
                 </div>
+                <div v-if="state.inputs && (state.inputs.sticks.length || state.inputs.holds.length)" class="teleplot-js-inputs teleplot-js-joystick-sticks" title="Keys and controller buttons the device bound to it">
+                    <template v-for="(stick, si) in state.inputs.sticks" v-bind:key="'s' + si">${TELEPLOT.commands.inputs.glyphsHTML("stick.glyphs")}<span v-if="stick.word" class="teleplot-js-inputs-and">{{stick.word}}</span></template>
+                    <template v-if="state.inputs.holds.length"><span class="teleplot-js-inputs-and">hold</span>${TELEPLOT.commands.inputs.glyphsHTML("state.inputs.holds")}</template>
+                </div>
                 <div class="teleplot-js-joystick-value">{{state.text}}</div>
+                ${TELEPLOT.commands.inputs.needsHTML("state.inputs && state.inputs.needs", "to drive")}
                 <div v-if="state.on && state.refused" class="teleplot-js-joystick-keys teleplot-js-joystick-refused" role="status" v-bind:title="'The device refuses: ' + state.refused">✕ {{state.refused}}</div>
                 <div v-else-if="state.on && state.keyboard != 'off' && state.editable" class="teleplot-js-joystick-keys">{{state.focused ? 'Keys drive · Esc' : 'Click to drive with the ' + (state.keyboard == 'wasd' ? 'WASD keys' : 'arrow keys')}}</div>
                 <div v-else-if="state.on && state.why === notLive" class="teleplot-js-cmd-offnote" role="status" v-on:click.stop v-on:pointerdown.stop><span>Not live: nothing is sent.</span><button class="teleplot-js-cmd-button" v-on:click.stop="goLive">Go live</button></div>
@@ -301,6 +345,17 @@ class ViewJoystick extends ViewTelemetries {
             .teleplot-js-joystick-value { font: 0.8em var(--teleplot-mono); color: var(--teleplot-muted); white-space: nowrap; }
             .teleplot-js-joystick-keys { font-size: 0.75em; color: var(--teleplot-muted); text-align: center; }
             .teleplot-js-joystick-refused { color: var(--teleplot-error); font-weight: 600; }
+            .teleplot-js-joystick-edge { position: absolute; pointer-events: none; z-index: 3; }
+            .teleplot-js-joystick-edge-up { top: 3%; left: 50%; transform: translateX(-50%); }
+            .teleplot-js-joystick-edge-down { bottom: 3%; left: 50%; transform: translateX(-50%); }
+            .teleplot-js-joystick-edge-left { left: 3%; top: 50%; transform: translateY(-50%); flex-direction: column; }
+            .teleplot-js-joystick-edge-right { right: 3%; top: 50%; transform: translateY(-50%); flex-direction: column; }
+            .teleplot-js-joystick-end { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none; z-index: 3; font-size: 0.85em; }
+            .teleplot-js-joystick-end-minus { left: 0.25em; } .teleplot-js-joystick-end-plus { right: 0.25em; }
+            .teleplot-js-joystick-vertical .teleplot-js-joystick-end { left: 50%; top: auto; transform: translateX(-50%); }
+            .teleplot-js-joystick-vertical .teleplot-js-joystick-end-minus { bottom: 0.25em; } .teleplot-js-joystick-vertical .teleplot-js-joystick-end-plus { top: 0.25em; }
+            .teleplot-js-joystick-sticks { justify-content: center; font-size: 0.9em; }
+            .teleplot-js-joystick-container .teleplot-js-input-needs { justify-content: center; font-size: 0.85em; }
             .teleplot-js-joystick-held.teleplot-js-joystick-refusing { border-color: var(--teleplot-error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--teleplot-error) 25%, transparent); }
         }
     `;

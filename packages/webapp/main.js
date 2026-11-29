@@ -253,6 +253,7 @@ app.directive("value", {
 });
 
 initComponent_top_menu(app);
+initComponent_input_map(app);
 initComponent_welcome(app);
 initComponent_panel_help(app);
 initComponent_serial_console(app);

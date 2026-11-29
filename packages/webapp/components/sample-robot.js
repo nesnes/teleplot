@@ -135,18 +135,18 @@ function createRobotSample(TP) {
     const answer = (name, id, status, text = "") => send(`ACK|${name}#${id}:${status}${text ? ":" + text : ""}`);
     function declareCommands() {
         send([
-            "ATTR|robot.speed_limit|write|min=0|max=0.8|step=0.05|unit=m/s|desc=Cruise speed. The motors cannot go above 0.6 m/s",
-            "ATTR|robot.motors|write=bool|desc=Power of the motors",
+            "ATTR|robot.speed_limit|write|min=0|max=0.8|step=0.05|unit=m/s|keys=+:-|pad=up:down|desc=Cruise speed. The motors cannot go above 0.6 m/s",
+            "ATTR|robot.motors|write=bool|keys=p|pad=y|desc=Power of the motors",
             "ATTR|robot.mode|write|desc=auto: wanders and avoids walls; manual: the joystick drives; idle: stays still",
             "robot.mode:auto#wanders,manual#joystick,idle#stays still|enum", // (the texts it can take, with a caption)
-            "ATTR|robot.cmd_vel|write=pose2d|axes=x,yaw|rate=20|hold=300|min=-1|max=1|desc=Joystick (manual mode): forward speed and turn",
+            "ATTR|robot.cmd_vel|write=pose2d|axes=x,yaw|rate=20|hold=300|min=-1|max=1|keys=KeyW:KeyS,KeyA:KeyD|pad=rb&-ls.y,rb&-rs.x|desc=Joystick (manual mode): forward speed and turn. Keys under the left hand, or a controller: RB held and the sticks",
             "ATTR|robot.pose|write=pose2d|desc=Where the robot believes it is: move it on the map to correct it",
             "ATTR|robot.odometry.reset|action|title=Reset odometry|confirm|desc=Forgets the path driven so far",
             "ATTR|robot.goto|action|title=Go to|desc=Drives to a point of the arena, then goes on",
             "ATTR|robot.goto|arg=target|type=xy|unit=m|desc=Where to go, x and y in the arena (0 to 4, 0 to 3)",
             "ATTR|robot.goto|arg=speed|type=number|optional|default=0.3|min=0.05|max=0.6|unit=m/s|desc=How fast",
-            "ATTR|robot.stop|action|title=Stop|color=#d6453d|desc=Stops what it is doing: idle mode",
-            "ATTR|robot.dock|action|title=Dock|longpress|desc=Drives to its dock (hold the button 1 s)",
+            "ATTR|robot.stop|action|title=Stop|color=#d6453d|keys=Space|pad=b|desc=Stops what it is doing: idle mode",
+            "ATTR|robot.dock|action|title=Dock|longpress|keys=k|pad=a|desc=Drives to its dock (hold the button 1 s)",
         ].join("\n"));
         for (const name of ["robot.speed_limit", "robot.motors", "robot.mode", "robot.cmd_vel", "robot.pose", "robot.odometry.reset", "robot.goto", "robot.stop", "robot.dock"]) {
             TP.datastore.getTelemetry(name).setAttribute(P.TELEM_ATTR_AUTOPLOT, false); // (in its own dashboard, not the automatic one)

@@ -275,7 +275,7 @@ shape, a color sample after; describing after a sample is allowed): `unit`, `col
 
 ### `Param` (chainable; what `param()` returns)
 
-`.value`, `range`, `min`, `max`, `step`, `unit`, `desc`, `enumValues(list)`, `rate(hz)`, `hold(ms)`, `axes(X | Y | Yaw)`,
+`.value`, `range`, `min`, `max`, `step`, `unit`, `desc`, `enumValues(list)`, `rate(hz)`, `hold(ms)`, `axes(X | Y | Yaw)`, `keys(text)`, `pad(text)`,
 `onChange(fn(value) → Result)` (called before the value is applied; `error(why)` refuses it, nothing changes; an exception refuses it
 too). The type comes from the initial value (for a bound setting, the value it holds): `bool`, number (`int` stays `int`: the value
 is rounded), `str`, `Number2D` (xy), `Number3D` (xyz), `Pose2D` (pose2d). A number is clamped to the range and rounded to the step; a
@@ -283,7 +283,7 @@ text outside the choices is refused.
 
 ### `Action`, `Arg`, `Args`
 
-- `Action`: `title`, `desc`, `color`, `confirm`, `longpress`, `arg(Arg)`; callable as a decorator when `action(name)` was given no
+- `Action`: `title`, `desc`, `color`, `confirm`, `longpress`, `keys`, `pad`, `arg(Arg)`; callable as a decorator when `action(name)` was given no
   handler.
 - `Arg(name[, type])`: `optional`, `defaultValue`, `range`, `min`, `max`, `step`, `unit`, `enumValues`, `desc`.
 - `Args` (what a handler gets): `has(name)`, `number(name[, fallback])`, `flag(name[, fallback])`, `text(name[, fallback])`,

@@ -207,10 +207,11 @@ function initComponent_top_menu(vue) {
                     <span class="tm-sep tm-fold"></span>
                     <button class="tm-btn tm-cmd tm-tipped tm-fold" :class="{on: commandsOn, attention: cmdAttention}" :aria-pressed="commandsOn" :aria-label="'Commands ' + (commandsOn ? 'on' : 'off')" @click="toggleCommands($event);">
                         <b>CMD</b><small>{{commandsOn ? 'ON' : 'OFF'}}</small>
-                        <span class="tm-tip" role="tooltip">
+                        <span class="tm-tip" :class="{'tm-tip-map': inputRows.commands.length > 0}" role="tooltip">
                             <span class="tm-tip-head"><b>Commands</b><kbd>C</kbd></span>
                             <span class="tm-tip-line">{{commandsOn ? 'On: the views can change settings and call actions.' : 'Off: nothing is sent, the views show no controls.'}}</span>
                             <span v-for="device in commands.devices" :key="device.name" class="tm-tip-line"><b>{{device.name}}</b>: {{plural(device.settings, 'setting')}}, {{plural(device.actions, 'action')}}</span>
+                            <input-map v-if="inputRows.commands.length" :rows="inputRows" :on="commandsOn" :taken="inputTaken"></input-map>
                         </span>
                     </button>
                 </template>
@@ -779,6 +780,8 @@ function initComponent_top_menu(vue) {
                 totalRate: 0, // Hz, refreshed by a timer
                 streams: 0,   // data streams seen (a telemetry has one per data type)
                 commands: { settings: 0, actions: 0, devices: [] }, // What can be commanded (TP.commands.summary, refreshed by the timer)
+                inputRows: { commands: [], keys: {}, other: [], pad: {} }, // Keys and controls bound by the devices (components/input-map.js, refreshed by the timer)
+                inputTaken: [], // The shortcuts of the page that give way to them while CMD is on
                 confirmDelete: "", // Name of the dashboard whose deletion is being confirmed in the list
                 confirmForget: "", // What is being confirmed in the data menu: "forget" (every telemetry), "layout" (empty the displayed dashboard), "dashboards" (delete them all), or ""
                 usage: { bytes: 0, samples: 0, telemetries: [] }, // Memory taken by the data (TP.datastore.memory, refreshed by the timer)
@@ -1186,6 +1189,13 @@ function initComponent_top_menu(vue) {
                 this.editor.setRoot(this.ctx.activeDashboard.getView());
                 this.editor.setEnabled(!this.editor.state.enabled);
             },
+            // The shortcuts of the page, by what the key types (or its code): what a key bound by a device takes while CMD is on
+            shortcutNames() {
+                const names = { " ": "hold", Space: "hold", r: "record", e: "edit", "-": "speed", "_": "speed", "+": "speed", "=": "speed",
+                    ArrowLeft: "time", ArrowRight: "time", Home: "time", End: "time", PageUp: "moments", PageDown: "moments", "?": "help" };
+                for (const p of this.panels) names[p.key.toLowerCase()] = p.label.toLowerCase();
+                return names;
+            },
             refreshRate() {
                 let total = 0, streams = 0;
                 for (const id in this.TP.datastore.telemetries) {
@@ -1200,6 +1210,11 @@ function initComponent_top_menu(vue) {
                 this.streams = streams;
                 const summary = this.TP.commands.summary();
                 if (JSON.stringify(summary) !== JSON.stringify(this.commands)) this.commands = summary;
+                const rows = inputMapRows(Vue.toRaw(this.TP));
+                if (JSON.stringify(rows) !== JSON.stringify(this.inputRows)) {
+                    this.inputRows = rows;
+                    this.inputTaken = inputMapTaken(Vue.toRaw(this.TP), rows, this.shortcutNames());
+                }
                 this.refreshMemory();
             },
             // The library measures its data once per second (TP.datastore.memory, not reactive): copy what is displayed

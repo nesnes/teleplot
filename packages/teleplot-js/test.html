@@ -1253,18 +1253,18 @@
         publish();
       }
       send([
-        "ATTR|cmd.limit|write|min=0|max=2|step=0.1|unit=m/s|desc=Speed limit: the device keeps 1.5 at most",
-        "ATTR|cmd.power|write=bool",
-        "ATTR|cmd.mode|write|desc=fast is refused while the power is off",
+        "ATTR|cmd.limit|write|min=0|max=2|step=0.1|unit=m/s|desc=Speed limit: the device keeps 1.5 at most|keys=+:-|pad=up:down",
+        "ATTR|cmd.power|write=bool|keys=p|pad=y",
+        "ATTR|cmd.mode|write|desc=fast is refused while the power is off|keys=m",
         "cmd.mode:slow,fast#refused while the power is off,off|enum", // (the texts it can take: an enum structure, with a caption)
-        "ATTR|cmd.drive|write=pose2d|rate=20|hold=300|min=-1|max=1",
+        "ATTR|cmd.drive|write=pose2d|rate=20|hold=300|min=-1|max=1|keys=KeyW:KeyS,KeyA:KeyD,KeyQ:KeyE|pad=rb&-ls.y,rb&-ls.x,rb&-rs.x", // (places: under the left hand on any keyboard)
         "ATTR|cmd.turn|write=number|rate=20|hold=300|min=-1|max=1",
         "ATTR|cmd.pose|write=pose2d",
-        "ATTR|cmd.reset|action|title=Reset|confirm",
+        "ATTR|cmd.reset|action|title=Reset|confirm|keys=r",
         "ATTR|cmd.move|action|title=Move|desc=Moves the pose to a point",
         "ATTR|cmd.move|arg=to|type=xy|desc=x and y, within 5",
         "ATTR|cmd.move|arg=speed|type=number|optional|default=1|min=0.1|max=2",
-        "ATTR|cmd.stop|action|title=Stop|color=#d6453d|longpress",
+        "ATTR|cmd.stop|action|title=Stop|color=#d6453d|longpress|keys=x|pad=b",
       ].join("\n"));
       setInterval(() => { if (Date.now() - state.driveAt > 300 && state.drive.some((v) => v)) state.drive = [0, 0, 0]; publish(); }, 250); // (it publishes what it applies: that is its echo)
     });
@@ -1285,6 +1285,15 @@
       view.setOption("orientation", "vertical");
       view.setOption("keyboard", "arrows");
       Teleplot.view.addView(view);
+    });
+    demo("Keys and a controller", "The device bound keys and controls to its commands (keys= and pad= in its ATTR lines). CMD on: they are drawn next to the controls, which still work the same. W A S D and Q E drive cmd.drive from anywhere on the page (by place: Z Q S D on AZERTY, the caps shown are this keyboard's in Chromium), + and - step cmd.limit, P switches the power, M goes through the modes, R twice resets, X held 1 s stops. A controller: hold RB and use the sticks, the pad up and down, Y, B held.", [460, 300], (id) => {
+      const row = document.getElementById(id);
+      row.style.display = "flex"; row.style.gap = "8px";
+      const left = row.appendChild(document.createElement("div")), right = row.appendChild(document.createElement("div"));
+      left.id = id + "-joy"; right.id = id + "-values";
+      left.style.flex = "1"; right.style.flex = "1.4"; left.style.height = right.style.height = "100%"; right.style.minWidth = "0";
+      Teleplot.view.addView(new Teleplot.view.ViewJoystick(left.id, ["cmd.drive"]));
+      Teleplot.view.addView(new Teleplot.view.ViewCurrentValue(right.id, ["cmd.limit", "cmd.power", "cmd.mode", "cmd.reset", "cmd.stop"]));
     });
     demo("A pose on a 2D view", "cmd.pose is a writable pose2d: drawn as a pose. CMD on, hover it: a move handle (center) and a turn handle (on the ring). Drag them, then Send (or Enter); Esc drops the ghost.", [360, 280], (id) => {
       const view = new Teleplot.view.ViewScene2D(id, ["cmd.pose"]);

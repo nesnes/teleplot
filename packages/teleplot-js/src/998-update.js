@@ -10,6 +10,7 @@ TELEPLOT.updates.onUpdateHooks = [
         TELEPLOT.datastore.__pruneOffPeriods();
     },
     () => TELEPLOT.datastore.checkMemory(), // (does its work once per second)
+    () => TELEPLOT.commands.inputs.__update(), // Keys and controllers declared by the devices: the controller is read, held buttons repeat
     () => TELEPLOT.commands.__update(), // Commands: resends, echoes of the devices, continuous controls (nothing to do when none)
     () => TELEPLOT.dashboards.resolveTimeGroups(), // Views follow the time group of their layout (or their own)
     () => TELEPLOT.view.__updateTime(), // Replays move on, moves asked by the keys and the wheel are applied (doc/time.md)

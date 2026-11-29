@@ -330,9 +330,9 @@ function _parseDataText_parseAttributes(msg)
 
     // A line is taken as a whole: a key that is not known, and nothing of it is applied
     for(let [key] of options) {
-        if(!["min", "max", "unit", "color", "desc", "title", "write", "action", "scale", "nodata", "depth"].includes(key) && !_parseDataText_WRITE_KEYS.includes(key)) throw new Error("Unknown attribute : " + key);
+        if(!["min", "max", "unit", "color", "desc", "title", "write", "action", "scale", "nodata", "depth", "keys", "pad"].includes(key) && !_parseDataText_WRITE_KEYS.includes(key)) throw new Error("Unknown attribute : " + key);
     }
-    let range = undefined, write = undefined, writeChanged = false, pixels = undefined;
+    let range = undefined, write = undefined, writeChanged = false, pixels = undefined, inputs = undefined;
     let current = telemetry.getAttribute(P.TELEM_ATTR_WRITE);
     for(let [key, raw] of options) {
         if(key === "min" || key === "max") {
@@ -349,6 +349,10 @@ function _parseDataText_parseAttributes(msg)
         else if(key === "color") telemetry.setAttribute(P.TELEM_ATTR_COLOR, text(raw) || undefined);
         else if(key === "desc") telemetry.setAttribute(P.TELEM_ATTR_DESC, text(raw) || undefined);
         else if(key === "title") telemetry.setAttribute(P.TELEM_ATTR_TITLE, text(raw) || undefined);
+        else if(key === "keys" || key === "pad") { // Keys and controls that drive a command (026-inputs.js): read before anything is applied
+            if(inputs === undefined) inputs = Object.assign({}, telemetry.getAttribute(P.TELEM_ATTR_INPUTS));
+            inputs[key] = TELEPLOT.commands.inputs.parse(key, raw);
+        }
         else if(key === "write" || key === "action") {
             writeChanged = true;
             if(raw !== undefined && raw === "") { write = null; continue; } // "write=", "action=": no more
@@ -373,6 +377,7 @@ function _parseDataText_parseAttributes(msg)
     }
     if(range !== undefined) telemetry.setAttribute(P.TELEM_ATTR_RANGE, (range.min === undefined && range.max === undefined) ? undefined : range);
     if(writeChanged) telemetry.setAttribute(P.TELEM_ATTR_WRITE, write === null ? undefined : write);
+    if(inputs !== undefined) telemetry.setAttribute(P.TELEM_ATTR_INPUTS, inputs.keys || inputs.pad ? { keys: inputs.keys, pad: inputs.pad } : undefined);
     if(pixels !== undefined) telemetry.setAttribute(P.TELEM_ATTR_PIXELS, pixels);
 }
 

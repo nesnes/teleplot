@@ -503,6 +503,20 @@ ATTR|cmd_vel|write=pose2d|axes=x,yaw|rate=20|hold=200
 | type | `write=number\|bool\|text\|xy\|xyz\|pose2d` | `float, double, int, bool, std::string, Number2D, Number3D, Pose2D`<br>Arduino: `float, double, int, bool, char[N], Number2D, Number3D, Pose2D` | `float, int, bool, str, Number2D, Number3D, Pose2D` | of its data | What it holds: number (a slider), bool (a switch: 0 or 1), text, xy, xyz, pose2d (x, y, an angle in radians). Values: number, bool, text, xy, xyz, pose2d. |
 | refused | `ACK\|name:err:why` | `.onChange([](float v) { return Teleplot::error("why"); })` | `.onChange(lambda v: Teleplot.error("why"))` |  | Your device refuses a value (optional: its value already tells). For a joystick, answered to each value it cannot apply now. |
 
+### Keys and controller
+
+A command on a key or a button.
+
+```
+ATTR|cmd_vel|write=pose2d|axes=x,yaw|rate=20|hold=200|keys=KeyW:KeyS,KeyA:KeyD|pad=rb&-ls.y,rb&-rs.x
+```
+
+| Value | Text | C++ / Arduino | Python | Default | What it does |
+|---|---|---|---|---|---|
+| keys | `ATTR\|name\|…\|keys=KeyW:KeyS,a` | `.keys("KeyW:KeyS,a")` | `.keys("KeyW:KeyS,a")` | none | Keys of the keyboard for a command: one per button, plus:minus per axis of a joystick. A browser key name (KeyW, ArrowUp, Space) is a place on the keyboard, under the same finger everywhere; a character (a, +) is the key that types it. They work from anywhere on the page while commands are on. Values: entries separated by commas; : , & \| % written %XX. |
+| controller | `ATTR\|name\|…\|pad=-ls.y,a` | `.pad("-ls.y,a")` | `.pad("-ls.y,a")` | none | Controls of a controller (standard layout) for a command: buttons a b x y lb rb lt rt back start ls rs up down left right home, axes ls.x ls.y rs.x rs.y; -axis turns it over (up is - on a controller). Values: entries separated by commas. |
+| held together | `rb&-ls.y  or  Space&KeyW:KeyS` | `.pad("rb&-ls.y")` | `.pad("rb&-ls.y")` | none | An entry that only works while another control (or key) is held too: a dead-man button. Values: names of the same source, before &. |
+
 ### Action
 
 A button that calls your device.

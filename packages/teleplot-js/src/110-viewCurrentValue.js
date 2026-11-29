@@ -253,7 +253,9 @@ class ViewCurrentValue extends ViewTelemetries{
      *   kind ("setting" | "action"), type, on (CMD), why (it cannot be written now), editable, continuous, choices, title, desc,
      *   confirm, longpress, color; a setting: status of its latest request ("pending", "applied", "kept", "refused", "noanswer"),
      *   reason (tooltip), targetAt (0 to 1: where the caret goes on the bar), reportedText; an action: call {id, status, text,
-     *   duration, elapsed} of its latest call. undefined for a telemetry that is neither.
+     *   duration, elapsed} of its latest call. undefined for a telemetry that is neither. With keys or controls bound by the device
+     *   (026-inputs.js) and CMD on: inputs {keys, pad (glyphs, a pair minus first), armed (a confirm pressed once), progress
+     *   (a longpress held, 0 to 1)}: drawn next to the controls, which work the same without them.
      */
     static commandState(telem, bar, group) {
         const C = TELEPLOT.commands, P = TELEPLOT.protocol;
@@ -266,6 +268,11 @@ class ViewCurrentValue extends ViewTelemetries{
             choices: declaration.choices || [], captions: declaration.captions || {}, title: telem.getAttribute(P.TELEM_ATTR_TITLE) || name, desc: telem.getAttribute(P.TELEM_ATTR_DESC) || "",
             confirm: declaration.confirm === true, longpress: declaration.longpress === true, color: telem.getAttribute(P.TELEM_ATTR_COLOR) || "",
             notLive: on && why === C.NOT_LIVE };
+        let hints = on ? C.inputs.hints(telem) : undefined;
+        if(hints) {
+            let glyphs = (entries) => (entries || []).flatMap((e) => [...e.hold, ...(e.minus ? [e.minus] : []), e.plus]);
+            state.inputs = { keys: glyphs(hints.keys), pad: glyphs(hints.pad), needs: hints.needs, armed: C.inputs.isArmed(telem), progress: C.inputs.pressProgress(telem) };
+        }
         if(declaration.kind === "setting") {
             let reported = C.reported(telem);
             state.reportedText = reported ? C.formatValue(declaration.type, reported.value) : "";
@@ -543,6 +550,8 @@ class ViewCurrentValue extends ViewTelemetries{
                 <div v-if="options.displayTelemetryName" class="teleplot-js-current-value-name" v-bind:title="telem.tip">
                     <span>{{telem.name}}</span><span v-if="telem.cmd && telem.cmd.on && telem.cmd.kind == 'setting'" class="teleplot-js-cmd-pen"
                         v-bind:title="telem.cmd.why || (telem.cmd.continuous ? 'Driven from a joystick view' : 'Can be changed: drag the bar or click the value')">✎</span>
+                    ${TELEPLOT.commands.inputs.needsHTML("telem.cmd && telem.cmd.kind == 'setting' && telem.cmd.inputs && telem.cmd.inputs.needs", "")}
+                    <span v-if="telem.cmd && telem.cmd.inputs && telem.cmd.kind == 'setting'" class="teleplot-js-inputs teleplot-js-cmd-inputs">${TELEPLOT.commands.inputs.glyphsHTML("telem.cmd.inputs.keys")}${TELEPLOT.commands.inputs.glyphsHTML("telem.cmd.inputs.pad")}</span>
                 </div>
 
                 <!-- COMMANDS: the state of the latest request of a setting -->
@@ -556,19 +565,23 @@ class ViewCurrentValue extends ViewTelemetries{
                     <span v-else-if="telem.cmd.call && telem.cmd.call.status == 'noanswer'" class="teleplot-js-cmd-last" title="No answer">
                         <span class="teleplot-js-cmd-icon teleplot-js-cmd-noanswer">✕</span></span>
                     <template v-if="telem.cmd.on">
+                        ${TELEPLOT.commands.inputs.needsHTML("telem.cmd.inputs && telem.cmd.inputs.needs", "")}
                         <template v-if="ui.confirm == telem.id">
                             <button class="teleplot-js-cmd-button" v-on:click.stop="cancelEdit()">Cancel</button>
                             <button class="teleplot-js-cmd-button teleplot-js-cmd-danger" v-on:click.stop="confirmCall(telem)">{{telem.cmd.title}}?</button>
                         </template>
                         <button v-else class="teleplot-js-cmd-button" v-bind:disabled="!telem.cmd.editable || (telem.cmd.call && (telem.cmd.call.status == 'sent' || telem.cmd.call.status == 'run'))"
-                            v-bind:class="{'teleplot-js-cmd-colored': !!telem.cmd.color, 'teleplot-js-cmd-hold': telem.cmd.longpress}" v-bind:style="telem.cmd.color ? {'--cmd-color': telem.cmd.color} : {}"
-                            v-bind:title="telem.cmd.why || telem.cmd.desc || telem.cmd.title"
+                            v-bind:class="{'teleplot-js-cmd-colored': !!telem.cmd.color, 'teleplot-js-cmd-hold': telem.cmd.longpress, 'teleplot-js-cmd-armed': telem.cmd.inputs && telem.cmd.inputs.armed}" v-bind:style="telem.cmd.color ? {'--cmd-color': telem.cmd.color} : {}"
+                            v-bind:title="telem.cmd.why || (telem.cmd.inputs && telem.cmd.inputs.armed ? 'Press its key again to confirm' : telem.cmd.desc || telem.cmd.title)"
                             v-on:pointerdown="actionDown(telem, $event)" v-on:pointerup="actionUp(telem)" v-on:pointerleave="actionUp(telem)" v-on:pointercancel="actionUp(telem)"
                             v-on:contextmenu="telem.cmd.longpress && $event.preventDefault()" v-on:click.stop>
                             <span v-if="ui.press && ui.press.id == telem.id" class="teleplot-js-cmd-fill" v-bind:style="{'width': (ui.press.progress * 100) + '%'}"></span>
+                            <span v-else-if="telem.cmd.inputs && telem.cmd.inputs.progress > 0" class="teleplot-js-cmd-fill" v-bind:style="{'width': (telem.cmd.inputs.progress * 100) + '%'}"></span>
+                            <span v-if="telem.cmd.inputs && telem.cmd.inputs.keys.length" class="teleplot-js-inputs">${TELEPLOT.commands.inputs.glyphsHTML("telem.cmd.inputs.keys")}</span>
                             <template v-if="telem.cmd.call && telem.cmd.call.status == 'sent'"><span class="teleplot-js-cmd-spin"></span>#{{telem.cmd.call.id}}</template>
                             <template v-else-if="telem.cmd.call && telem.cmd.call.status == 'run'"><span class="teleplot-js-cmd-spin teleplot-js-cmd-running"></span>{{telem.cmd.call.elapsed}}</template>
-                            <template v-else>{{telem.cmd.title}}{{hasArgs(telem) ? ' …' : ''}}</template>
+                            <template v-else>{{telem.cmd.title}}{{hasArgs(telem) ? ' …' : ''}}{{telem.cmd.inputs && telem.cmd.inputs.armed ? ' ?' : ''}}</template>
+                            <span v-if="telem.cmd.inputs && telem.cmd.inputs.pad.length" class="teleplot-js-inputs">${TELEPLOT.commands.inputs.glyphsHTML("telem.cmd.inputs.pad")}</span>
                         </button>
                     </template>
                 </div>
@@ -830,6 +843,9 @@ class ViewCurrentValue extends ViewTelemetries{
             .teleplot-js-current-value-scale-tick { left: 0; opacity: 0.9; text-transform: uppercase; }
 
             /* COMMANDS (doc/telecmd.md): only drawn when CMD is on, light enough not to move the layout */
+            .teleplot-js-cmd-inputs { margin-left: 0.35em; font-size: 0.95em; }
+            .teleplot-js-cmd-button .teleplot-js-inputs { margin: 0 0.15em; font-size: 0.9em; }
+            .teleplot-js-cmd-armed { border-color: var(--teleplot-error) !important; color: var(--teleplot-error) !important; }
             .teleplot-js-cmd-pen { color: var(--teleplot-primary); margin-left: 0.3em; font-size: 0.85em; }
             .teleplot-js-cmd-editable { cursor: text; }
             .teleplot-js-cmd-editable.teleplot-js-cmd-choosable { cursor: pointer; } /* (choices open a list: nothing is typed) */
@@ -980,4 +996,4 @@ class ViewCurrentValue extends ViewTelemetries{
     document.head.appendChild(elem);
 }
 
-TELEPLOT.view.ViewCurrentValue = ViewCurrentValue;
+TELEPLOT.view.ViewCurrentValue = ViewCurrentValue;

@@ -351,6 +351,17 @@ function _parseDataBinary_parseTELEM_ATTR(view, offset, clientId) {
                 telemetry.setAttribute(TELEPLOT.protocol.TELEM_ATTR_PIXELS, { scale: Number.isFinite(scale) && scale !== 0 ? scale : 1, invalid: Number.isFinite(invalid) ? invalid : null, depth: (flags & 1) === 0 });
                 break;
             }
+            case TELEPLOT.protocol.TELEM_ATTR_INPUTS: { // {KEYS} {PAD}: the texts of "keys=" and "pad=" (026-inputs.js), "" = none
+                let [keys, afterKeys] = _parseDataBinary_readString(view, offset);
+                let [pad, newOffset] = _parseDataBinary_readString(view, afterKeys);
+                offset = newOffset;
+                try {
+                    let inputs = { keys: TELEPLOT.commands.inputs.parse("keys", keys), pad: TELEPLOT.commands.inputs.parse("pad", pad) };
+                    telemetry.setAttribute(TELEPLOT.protocol.TELEM_ATTR_INPUTS, inputs.keys || inputs.pad ? inputs : undefined);
+                }
+                catch(e) { console.warn("parseDataBinary: " + e.message); }
+                break;
+            }
             case TELEPLOT.protocol.TELEM_ATTR_DESC:
             case TELEPLOT.protocol.TELEM_ATTR_TITLE: {
                 let [text, newOffset] = _parseDataBinary_readString(view, offset);
