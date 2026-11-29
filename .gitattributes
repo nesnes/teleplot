@@ -1,0 +1,14 @@
+# Text files are stored and checked out with LF (shell scripts and workflows must be LF)
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.stl binary
+*.eot binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.teleplot binary
+*.zip binary
