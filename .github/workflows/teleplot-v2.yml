@@ -13,7 +13,7 @@ name: Teleplot V2
 
 on:
   push:
-    branches: [ "teleplot2" ]
+    branches: [ "main" ]
     tags: [ "v2*" ]
   pull_request:
   workflow_dispatch:
@@ -199,6 +199,11 @@ jobs:
           echo "${GITHUB_REF_NAME} (${GITHUB_SHA})" > dist/teleplot-webapp/VERSION
           mkdir dist/teleplot-server
           cp packages/server/main.js packages/server/relay.js packages/server/sessions.js packages/server/package.json packages/server/package-lock.json LICENSE.txt dist/teleplot-server/
+          # A tag v2.x.y[-suffix] is the version of the server (teleplot --version), as of the VS Code extension
+          VERSION="$(printf '%s' "${GITHUB_REF_NAME}" | sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\(-[0-9A-Za-z.-]*\)\{0,1\}\)$/\1/p')"
+          if [ -n "$VERSION" ]; then
+            node -e 'const fs = require("fs"); const f = process.argv[1]; const p = JSON.parse(fs.readFileSync(f, "utf8")); p.version = process.argv[2]; fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n");' dist/teleplot-server/package.json "$VERSION"
+          fi
           cp -r dist/teleplot-webapp dist/teleplot-server/www
           (cd dist && zip -qr teleplot-webapp.zip teleplot-webapp && zip -qr teleplot-server.zip teleplot-server && rm -r teleplot-webapp teleplot-server)
           ls -l dist

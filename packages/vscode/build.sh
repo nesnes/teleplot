@@ -2,12 +2,12 @@
 # Builds the VS Code extension: teleplot-<version>.vsix in this folder (doc/vscode.md "Build, tests, release").
 # The webapp (with the library built), the relay of the server and the license are copied in, serialport is installed (its
 # binaries for every system come with it: one VSIX for all), then @vscode/vsce packages it (through npx: nothing kept).
-# Optional argument: the git ref the pictures of the README are taken from on GitHub (default: teleplot2). When it is a tag v2.x.y[-suffix]
+# Optional argument: the git ref the pictures of the README are taken from on GitHub (default: main). When it is a tag v2.x.y[-suffix]
 # (a release), it is also the version of the extension: v2.0.1 -> 2.0.1 (the Marketplace), v2.0.0-beta.27 -> 2.0.0-beta.27 (a VSIX of a
 # GitHub release only: the Marketplace takes no suffix, the CI does not publish those). Otherwise, the version of package.json.
 set -e
 cd "$(dirname "$0")"
-REF="${1:-teleplot2}"
+REF="${1:-main}"
 VERSION="$(printf '%s' "$REF" | sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\(-[0-9A-Za-z.-]*\)\{0,1\}\)$/\1/p')"
 if [ -n "$VERSION" ]; then
     # package.json gets the version for the packaging, and is put back as it was afterwards

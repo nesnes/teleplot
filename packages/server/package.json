@@ -1,6 +1,6 @@
 {
   "name": "teleplot",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Teleplot server: relays telemetry received as UDP packets to the Teleplot web page through a WebSocket, and serves that page",
   "main": "main.js",
   "bin": "main.js",

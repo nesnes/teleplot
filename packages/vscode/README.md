@@ -39,8 +39,8 @@ the Sources panel (or the command **Teleplot: Release serial ports for an upload
 or on **Reconnect**. With the setting `teleplot.serial.releaseInBackground`, the ports are released whenever VS Code is in the
 background: switch to the Arduino IDE, upload, come back.
 
-Everything a line can say: [the text protocol](https://github.com/nesnes/teleplot/blob/teleplot2/doc/textProtocol.md). Client libraries for
-C++, Arduino and Python: [clients](https://github.com/nesnes/teleplot/blob/teleplot2/clients/README.md).
+Everything a line can say: [the text protocol](https://github.com/nesnes/teleplot/blob/main/doc/textProtocol.md). Client libraries for
+C++, Arduino and Python: [clients](https://github.com/nesnes/teleplot/blob/main/clients/README.md).
 
 ## Files
 
@@ -87,9 +87,9 @@ panel. See [the changelog](CHANGELOG.md).
 
 ## From the sources
 
-The extension is [`packages/vscode`](https://github.com/nesnes/teleplot/tree/teleplot2/packages/vscode) of the Teleplot repository: the
+The extension is [`packages/vscode`](https://github.com/nesnes/teleplot/tree/main/packages/vscode) of the Teleplot repository: the
 web application of Teleplot in a webview, with UDP and serial ports through VS Code. How it works:
-[doc/vscode.md](https://github.com/nesnes/teleplot/blob/teleplot2/doc/vscode.md).
+[doc/vscode.md](https://github.com/nesnes/teleplot/blob/main/doc/vscode.md).
 
 ```bash
 npm ci

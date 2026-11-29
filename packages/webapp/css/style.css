@@ -43,13 +43,6 @@ html {
     --color-text-muted: hsl(0 0% 60%);
     --color-shadow: hsl(0 0% 0% / 70%); /* A shadow lighter than the page reads as a glow */
 }
-/*
-TODO handle teleplot-js dark theme within teleplot-js itself, not in the webapp css
-@scope (.teleplot-js-style)
-{
-    color: var(--color-text);
-}*/
-
 @media (prefers-reduced-motion: reduce) {
     :root { --motion-fast: 0s; --dock-time: 0s; }
 }
