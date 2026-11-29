@@ -757,6 +757,15 @@ const HELP_TILES = [
       notes: ["Sources, Add a source, Serial port (Chrome, Edge).", "Lines starting with > are telemetry, the others a log of the port.", "Its console sends text back."] },
     { id: "cmd", family: "page", title: "Commands on", sub: "the CMD button", picture: "cmd", keys: ["C"], action: "cmd", actionLabel: "Switch commands on or off",
       notes: ["Shown in the top menu when a device declares settings or actions.", "Off at every start: nothing is sent and no control is drawn, so a screen on a wall stays a screen.", "C switches it."] },
+    { id: "bindings", family: "page", title: "Drive with keys", sub: "and a controller", picture: "inputs", keys: ["C"], action: "cmd", actionLabel: "Switch commands on or off",
+      notes: [
+          "When a device binds keys or a controller to its commands, hover CMD: your keyboard and a controller with everything bound, and the page shortcuts those keys replace.",
+          "Each control shows its keys and buttons next to it: on the edges of a joystick, in a button, after the name of a setting. They are additions: the controls work with the mouse or a finger as before.",
+          "They work only while CMD is on, from anywhere on the page but a text field. C and Esc stay the page's.",
+          "Keys are drawn as your keyboard types them: a key bound by its place shows your own cap (Z on AZERTY for W).",
+          "Some need a key or a button held too (\"hold RB\" under a joystick): pressed without it, a control is crossed out in red and \"Hold RB\" blinks next to it.",
+          "A controller is seen once one of its buttons is pressed while the page has the focus. Everything is released when the page loses it.",
+      ] },
 ];
 
 // The messages a device sends (those the panel can send). Examples `from: "page"` are what the page sends to the device (commands): they
