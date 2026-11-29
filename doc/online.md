@@ -1,7 +1,7 @@
 # teleplot.fr (V2)
 
 Teleplot V1 was also a website, [teleplot.fr](https://teleplot.fr), whose code lived on its own branch (`online`) as a patched copy of the
-V1 server and page. V2's site is the V2 server run in its public mode, from the same code as everything else (`teleplot2`): the
+V1 server and page. V2's site is the V2 server run in its public mode, from the same code as everything else (`main`): the
 webapp is the same files, the server has options for it, and `deploy/teleplot.fr/` holds what the droplet needs. Decided with the user
 2026-11-29: the server chooses each visitor's port, data is accepted from anyone, HTTPS is done by the server itself, no limit on the
 number of sessions for now, 6 hours before an abandoned session is closed, deployed by the CI to the V1 droplet (DigitalOcean).

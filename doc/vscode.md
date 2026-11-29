@@ -1,6 +1,6 @@
 # VS Code extension (V2)
 
-Teleplot V1 was mostly used through its VS Code extension ([`vscode/`](../vscode/), legacy, not updated). V2 is the same extension on
+Teleplot V1 was mostly used through its VS Code extension (`vscode/` of the tag [`v1-final`](https://github.com/nesnes/teleplot/tree/v1-final/vscode)). V2 is the same extension on
 the Marketplace, built around what already exists: the webapp, the library and the relay of the server. Decided with the user
 2026-11-28 (serial ports through `serialport`, same Marketplace listing), built the same day: [`packages/vscode`](../packages/vscode/README.md).
 

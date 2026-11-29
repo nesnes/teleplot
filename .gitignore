@@ -12,3 +12,4 @@ clients/arduino/Teleplot/build
 clients/python/build
 clients/bash/build
 __pycache__
+.DS_Store
