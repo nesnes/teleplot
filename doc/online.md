@@ -60,11 +60,14 @@ data sent to it, the same port after a reload and after a restart of the server.
 - `teleplot.service`: systemd runs the Linux executable of a release (`teleplot-linux-x64`, the webapp inside) as the user `teleplot`,
   on 443 (HTTPS) and 80 (redirect and renewals) without root (`CAP_NET_BIND_SERVICE`), sessions 20000-29999 written to
   `/var/lib/teleplot/sessions.json`; restarted when it stops; `ProtectSystem=strict`, only `/var/lib/teleplot` writable.
-- `setup.sh` (once, as root, with the CI's public key): stops Teleplot V1 (the Docker container that publishes 80 / 443, set not to
-  restart), creates the users `teleplot` and `deploy` (whose sudo is only `systemctl restart / is-active teleplot` and its journal),
-  makes the certificate readable by `teleplot` (and keeps it so at each renewal: a certbot deploy hook), installs and enables the
-  service, opens 80, 443 and 20000-29999/udp in ufw when it is active. It prints the one command that moves the renewals to
-  `--webroot` (V1's certificate is reused).
+- `setup.sh` (once, as root: `sh setup.sh "<public key of the CI>" [release tag]`): downloads the release's Linux executable and
+  checks it runs (nothing is changed otherwise); creates the users `teleplot` and `deploy` (whose sudo is only `systemctl restart /
+  is-active teleplot` and its journal); makes the certificate readable by `teleplot` (kept so at each renewal: a certbot deploy hook);
+  stops Teleplot V1 (on the droplet it ran under pm2: its processes deleted and the empty list saved, its files kept) and starts V2 at
+  once (a few seconds without the site, checked on `https://teleplot.fr/`); then moves the renewals of the certificate to the server:
+  V1 renewed with certbot `standalone` between `pm2 stop all` and `pm2 start all`, which cannot work once V2 holds port 80 (and would
+  start V1 again): the certificate is renewed once with `--webroot` (which writes the new way in its renewal file), V1's hooks are
+  removed, and `certbot renew --dry-run` checks it. ufw is used when it is active (it was not on the droplet).
 - `deploy.sh` (by the CI, as `deploy`): the executable in `/opt/teleplot/releases/<tag>`, checked to run there, `current` pointed to
   it, the service restarted, then `https://teleplot.fr/` must answer within 10 s, else the previous release is put back and the log
   printed. The three latest releases are kept.
@@ -79,13 +82,12 @@ Job `deploy` of [`.github/workflows/teleplot-v2.yml`](../.github/workflows/telep
   half was given to `setup.sh`), `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan <host>`: the CI checks it talks to the droplet). Without them
   it warns and does nothing.
 
-First deploy, once:
+The switch, once (done 2026-11-29 with v2.0.0-beta.27; the droplet: Ubuntu 22.10, x86_64):
 
-1. On the droplet, as root: `git clone -b teleplot2 https://github.com/nesnes/teleplot` (or copy `deploy/teleplot.fr/`), then
-   `sh deploy/teleplot.fr/setup.sh "<public key>"` (a key pair made for the CI: `ssh-keygen -t ed25519 -f teleplot-deploy -N ""`).
-2. In the repository: the three secrets.
-3. Actions, "Teleplot V2", Run workflow on `teleplot2` with deploy checked (or push a tag `v2.x.y`).
-4. On the droplet, the certbot command `setup.sh` printed.
+1. A key pair for the CI: `ssh-keygen -t ed25519 -f teleplot-deploy -N ""`.
+2. On the droplet, as root: the three files of `deploy/teleplot.fr/` (from the branch, with curl), then
+   `sh setup.sh "<contents of teleplot-deploy.pub>"`: teleplot.fr is V2 when it ends.
+3. In the repository, the three secrets: the next releases are deployed by the CI (or a run started by hand with deploy).
 
 Not done: a limit on the number of sessions, a limit of rate per session (beyond the buffer of a slow page), sessions locked to a
 device.

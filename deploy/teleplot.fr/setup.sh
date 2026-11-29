@@ -1,33 +1,40 @@
 #!/bin/sh
-# Prepares the droplet for Teleplot V2, once, as root (doc/online.md "The droplet"):
-#   sh setup.sh "<public SSH key of the CI>"
-# - stops Teleplot V1 (its Docker container on ports 80 / 443 and the UDP range)
-# - a user "teleplot" that runs the server (ports 80 / 443 by a capability, not root), its folders
-# - a user "deploy" for the CI: it may only put a release in /opt/teleplot and restart the service (sudoers)
-# - the certificate of teleplot.fr readable by "teleplot", kept so at each renewal; renewals through the server (certbot --webroot)
-# - the firewall (ufw, when it is active): 80, 443 TCP and the UDP ports of the sessions
+# Prepares the droplet for Teleplot V2 and switches teleplot.fr to it, once, as root (doc/online.md "The droplet"):
+#   sh setup.sh "<public SSH key of the CI>" [release tag, default v2.0.0-beta.27]
+# 1. the release's Linux executable downloaded and checked first (nothing is stopped if it does not run here)
+# 2. a user "teleplot" that runs the server (ports 80 / 443 by a capability, not root), its folders; a user "deploy" for the CI (it
+#    may only put a release in /opt/teleplot and restart the service)
+# 3. the certificate of teleplot.fr readable by "teleplot", kept so at each renewal
+# 4. Teleplot V1 stopped (pm2: its processes deleted, the empty list saved; its files stay) and V2 started at once: a few seconds
+#    without the site
+# 5. the renewals of the certificate moved to the server (certbot --webroot, renewed once now to write it; V1's pm2 hooks dropped),
+#    checked with a dry run
 # It can be run again: each step checks what is there.
 set -e
 CI_KEY="$1"
+TAG="${2:-v2.0.0-beta.27}"
 DOMAIN="${DOMAIN:-teleplot.fr}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ "$(id -u)" = 0 ] || { echo "Run it as root"; exit 1; }
+[ -d "/etc/letsencrypt/live/$DOMAIN" ] || { echo "No certificate in /etc/letsencrypt/live/$DOMAIN"; exit 1; }
 
-echo "== Teleplot V1"
-if command -v docker > /dev/null 2>&1; then
-    for c in $(docker ps -q --filter publish=443 --filter publish=80); do
-        echo "Stopping container $c ($(docker inspect -f '{{.Name}}' "$c"))"
-        docker update --restart=no "$c" > /dev/null
-        docker stop "$c" > /dev/null
-    done
+echo "== 1. Teleplot $TAG"
+mkdir -p "/opt/teleplot/releases/$TAG"
+if [ ! -x "/opt/teleplot/releases/$TAG/teleplot" ]; then
+    curl -fsSL -o "/opt/teleplot/releases/$TAG/teleplot" "https://github.com/nesnes/teleplot/releases/download/$TAG/teleplot-linux-x64"
+    chmod 755 "/opt/teleplot/releases/$TAG/teleplot"
 fi
+"/opt/teleplot/releases/$TAG/teleplot" --version > /dev/null || { echo "The executable does not run on this machine: nothing was changed"; exit 1; }
+echo "It runs here (version $("/opt/teleplot/releases/$TAG/teleplot" --version))"
 
-echo "== Users and folders"
+echo "== 2. Users and folders"
 id teleplot > /dev/null 2>&1 || useradd --system --home-dir /var/lib/teleplot --shell /usr/sbin/nologin teleplot
 id deploy > /dev/null 2>&1 || useradd --create-home --shell /bin/sh deploy
-mkdir -p /opt/teleplot/releases /var/lib/teleplot/acme/.well-known/acme-challenge
-chown -R deploy:deploy /opt/teleplot
+mkdir -p /var/lib/teleplot/acme/.well-known/acme-challenge
 chown -R teleplot:teleplot /var/lib/teleplot
+[ -e /opt/teleplot/current ] || ln -s "releases/$TAG" /opt/teleplot/current
+chown -R deploy:deploy /opt/teleplot
+chown -h deploy:deploy /opt/teleplot/current
 if [ -n "$CI_KEY" ]; then
     mkdir -p /home/deploy/.ssh
     grep -qxF "$CI_KEY" /home/deploy/.ssh/authorized_keys 2>/dev/null || echo "$CI_KEY" >> /home/deploy/.ssh/authorized_keys
@@ -39,9 +46,9 @@ cat > /etc/sudoers.d/teleplot-deploy <<'SUDO'
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart teleplot, /usr/bin/systemctl is-active teleplot, /usr/bin/journalctl -u teleplot *
 SUDO
 chmod 440 /etc/sudoers.d/teleplot-deploy
+visudo -cf /etc/sudoers.d/teleplot-deploy > /dev/null
 
-echo "== Certificate of $DOMAIN"
-[ -d "/etc/letsencrypt/live/$DOMAIN" ] || { echo "No certificate in /etc/letsencrypt/live/$DOMAIN: get one first (certbot certonly --standalone -d $DOMAIN), then run this again"; exit 1; }
+echo "== 3. Certificate of $DOMAIN readable by teleplot"
 mkdir -p /etc/letsencrypt/renewal-hooks/deploy
 cat > /etc/letsencrypt/renewal-hooks/deploy/teleplot.sh <<'HOOK'
 #!/bin/sh
@@ -52,22 +59,34 @@ HOOK
 chmod 755 /etc/letsencrypt/renewal-hooks/deploy/teleplot.sh
 sh /etc/letsencrypt/renewal-hooks/deploy/teleplot.sh
 
-echo "== Service"
+echo "== 4. V1 stopped, V2 started"
 install -m 644 "$HERE/teleplot.service" /etc/systemd/system/teleplot.service
 systemctl daemon-reload
 systemctl enable teleplot > /dev/null
-if [ -x /opt/teleplot/current/teleplot ]; then systemctl restart teleplot; else echo "No release yet: the CI's first deploy starts it"; fi
-
-echo "== Firewall"
-if command -v ufw > /dev/null 2>&1 && ufw status | grep -q "Status: active"; then
-    ufw allow 80/tcp > /dev/null; ufw allow 443/tcp > /dev/null; ufw allow 20000:29999/udp > /dev/null
-    echo "ufw: 80, 443 TCP and 20000-29999 UDP allowed"
+if command -v pm2 > /dev/null 2>&1; then
+    pm2 list || true
+    pm2 delete all > /dev/null 2>&1 || true
+    pm2 save --force > /dev/null 2>&1 || true
+    echo "pm2: V1 stopped (its files are kept: to put it back, start it again with pm2 and stop teleplot)"
 fi
+systemctl restart teleplot
+ok=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 1
+    if curl -fsS -o /dev/null --max-time 5 "https://$DOMAIN/"; then ok=1; break; fi
+done
+if [ -z "$ok" ]; then
+    echo "Teleplot V2 does not answer on https://$DOMAIN/: its log"
+    journalctl -u teleplot -n 30 --no-pager || true
+    exit 1
+fi
+echo "Teleplot V2 runs on https://$DOMAIN/"
 
-cat <<NEXT
-
-Done. Once Teleplot runs (after the first deploy), switch the renewals of the certificate to the server (it answers the challenges on
-port 80), once:
-    certbot certonly --webroot -w /var/lib/teleplot/acme --cert-name $DOMAIN -d $DOMAIN --keep-until-expiring
-Check them with: certbot renew --dry-run
-NEXT
+echo "== 5. Renewals of the certificate through the server"
+certbot certonly --webroot -w /var/lib/teleplot/acme --cert-name "$DOMAIN" -d "$DOMAIN" --force-renewal --non-interactive
+# (V1's hooks stopped and started pm2 around a standalone renewal: not wanted any more)
+sed -i '/^\(pre_hook\|post_hook\|renew_hook\) = pm2/d' "/etc/letsencrypt/renewal/$DOMAIN.conf"
+grep -q "^authenticator = webroot" "/etc/letsencrypt/renewal/$DOMAIN.conf" || { echo "The renewal of $DOMAIN is not set to webroot: check /etc/letsencrypt/renewal/$DOMAIN.conf"; exit 1; }
+certbot renew --cert-name "$DOMAIN" --dry-run
+echo
+echo "Done: teleplot.fr is Teleplot V2 ($TAG); the CI deploys the next releases."
