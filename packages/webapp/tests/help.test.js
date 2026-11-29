@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { loadTeleplot } = require('../../teleplot-js/tests/helpers/load');
 
 const code = fs.readFileSync(path.join(__dirname, '..', 'components', 'panel-help.js'), 'utf8');
-const { HELP_EXAMPLES, HELP_SHORTCUTS, HELP_TILES, HELP_FAMILIES, HELP_CONCEPTS, HELP_SENDERS, helpLine, helpDescribe, helpPicture, helpParts, HELP_PART_TIPS, helpVary, helpFill, helpShort, helpViewOptions, HELP_PROPERTIES, helpSend, helpDevice, helpLib, helpPython, helpSerialLine } = new Function(code + '\nreturn { helpLib, helpPython, helpSerialLine, helpSend, helpDevice, HELP_PROPERTIES, helpViewOptions, helpShort, helpVary, helpFill, HELP_EXAMPLES, HELP_SHORTCUTS, HELP_TILES, HELP_FAMILIES, HELP_CONCEPTS, HELP_SENDERS, helpLine, helpDescribe, helpPicture, helpParts, HELP_PART_TIPS };')();
+const { HELP_EXAMPLES, HELP_SHORTCUTS, HELP_TILES, HELP_FAMILIES, HELP_CONCEPTS, HELP_SENDERS, helpLine, helpDescribe, helpPicture, helpParts, HELP_PART_TIPS, helpVary, helpFill, helpShort, helpViewOptions, HELP_PROPERTIES, helpSend, helpDevice, helpLib, helpPython, helpSerialLine, helpBindingEntries } = new Function(code + '\nreturn { helpBindingEntries, helpLib, helpPython, helpSerialLine, helpSend, helpDevice, HELP_PROPERTIES, helpViewOptions, helpShort, helpVary, helpFill, HELP_EXAMPLES, HELP_SHORTCUTS, HELP_TILES, HELP_FAMILIES, HELP_CONCEPTS, HELP_SENDERS, helpLine, helpDescribe, helpPicture, helpParts, HELP_PART_TIPS };')();
 const tile = (id) => HELP_TILES.find(t => t.id == id);
 // {now} in a message is the time of the page: here a fixed one (the time the expectations use)
 const NOW = 1627551892437;
@@ -309,6 +309,19 @@ test('shortcuts listed in the help exist in the top menu', () => {
     assert.ok(menu.includes('key == "c"'), 'C is bound');
 });
 
+
+test('the binding samples of "Drive with keys" are understood, and drawn with their hold', () => {
+    const T = loadTeleplot(), samples = tile('bindings').samples;
+    assert.ok(samples.some(b => b.keys) && samples.some(b => b.pad));
+    for (const b of samples) {
+        const entries = helpBindingEntries(T.commands.inputs, b);
+        assert.ok(entries.length > 0 && entries.every(e => e.plus.label), b.keys || b.pad);
+        assert.equal(entries.some(e => e.hold.length), (b.keys || b.pad).includes('&'), (b.keys || b.pad) + ': hold');
+        // The same text in an ATTR line gives the same bindings
+        T.parseDataText('ATTR|s' + samples.indexOf(b) + '|write|' + (b.keys !== undefined ? 'keys=' + b.keys : 'pad=' + b.pad));
+    }
+    assert.equal(helpBindingEntries(T.commands.inputs, { pad: 'rb&-ls.y' })[0].hold[0].label, 'RB');
+});
 
 test('the gallery starts with one number; every tile has a family, a picture, and what it needs', () => {
     assert.equal(HELP_TILES[0].examples[0].code, 'temperature:25.3');

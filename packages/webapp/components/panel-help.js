@@ -765,11 +765,36 @@ const HELP_TILES = [
           "Keys are drawn as your keyboard types them: a key bound by its place shows your own cap (Z on AZERTY for W).",
           "Some need a key or a button held too (\"hold RB\" under a joystick): pressed without it, a control is crossed out in red and \"Hold RB\" blinks next to it.",
           "A controller is seen once one of its buttons is pressed while the page has the focus. Everything is released when the page loses it.",
+      ],
+      // What a device can bind, drawn as the page draws it (keys with the caps of this keyboard)
+      samples: [
+          { keys: "KeyW:KeyS,KeyA:KeyD", what: "A joystick: forward and back, then the turn. Keys by their place: Z Q S D on AZERTY." },
+          { keys: "ArrowUp:ArrowDown", what: "Plus and minus of one axis, or of a setting by its step." },
+          { keys: "+:-", what: "The keys that type + and -, wherever they are." },
+          { keys: "Space", what: "A button (an action), or a switch (a setting true or false)." },
+          { keys: "ShiftLeft&KeyW:KeyS", what: "Only while left Shift is held too." },
+          { pad: "-ls.y,-rs.x", what: "A joystick on the sticks: left stick up for forward, right stick left to turn left." },
+          { pad: "rb&-ls.y,rb&-rs.x", what: "The same, only while RB is held (a dead-man button)." },
+          { pad: "up:down", what: "The d-pad steps a setting." },
+          { pad: "a", what: "A presses a button." },
+          { pad: "lt:rt", what: "Triggers: as far as they are pressed." },
       ] },
 ];
 
 // The messages a device sends (those the panel can send). Examples `from: "page"` are what the page sends to the device (commands): they
 // are shown, in their place in the conversation, and never sent by the panel.
+// A sample of bindings (tile "Drive with keys") as the glyphs of the library: [{hold, plus, minus}], keys named as this keyboard types them
+const HELP_PAD_AXES = ["ls.x", "ls.y", "rs.x", "rs.y"];
+function helpBindingEntries(inputs, sample) {
+    let source = sample.keys !== undefined ? "keys" : "pad";
+    let glyph = (name) => source == "keys"
+        ? { kind: "key", name, label: inputs.keyLabel(name), tip: "Key " + inputs.keyLabel(name) + (inputs.isCode(name) ? "" : " (the key that types " + name + ")") }
+        : { kind: inputs.padKind(name), name, label: inputs.padLabel(name) + (HELP_PAD_AXES.includes(name) ? (name.endsWith(".x") ? " ↔" : " ↕") : ""), tip: inputs.padTip(name) };
+    return inputs.parse(source, sample[source]).map((e) => ({ hold: e.hold.map(glyph), plus: glyph(e.plus), minus: e.minus !== undefined ? glyph(e.minus) : undefined }));
+}
+// Glyphs drawn as the views draw them (classes of 026-inputs.js)
+const INPUT_GLYPHS = (list) => `<span v-for="(g, gi) in ${list}" :key="gi" class="teleplot-js-input" :class="'teleplot-js-input-' + g.kind" :title="g.tip">{{g.label}}</span>`;
+
 const HELP_EXAMPLES = HELP_TILES.flatMap((tile) => [...(tile.examples || []), ...(tile.more || [])]).filter((e) => e.from != "page");
 
 // How Teleplot works: a schematic and a few paragraphs each
@@ -1801,6 +1826,16 @@ function initComponent_panel_help(vue) {
                     <template v-else>
                         <h3 class="help-sec">How</h3>
                         <ul class="help-notes"><li v-for="n in tile.notes" :key="n">{{n}}</li></ul>
+                        <template v-if="tile.samples">
+                            <h3 class="help-sec">Bindings, for example</h3>
+                            <div class="help-bindings">
+                                <template v-for="b in tile.samples" :key="b.keys || b.pad">
+                                    <code>{{b.keys !== undefined ? 'keys=' + b.keys : 'pad=' + b.pad}}</code>
+                                    <span class="teleplot-js-inputs help-binding-glyphs"><template v-for="(e, ei) in bindingEntries(b)" :key="ei"><span v-if="ei" class="help-binding-sep">,</span><template v-if="e.hold.length">${INPUT_GLYPHS("e.hold")}<span class="teleplot-js-inputs-and">+</span></template>${INPUT_GLYPHS("[e.plus]")}<template v-if="e.minus"><span class="help-binding-sep">/</span>${INPUT_GLYPHS("[e.minus]")}</template></template></span>
+                                    <span class="help-binding-what">{{b.what}}</span>
+                                </template>
+                            </div>
+                        </template>
                         <p v-if="tile.keys" class="help-keys-line"><kbd v-for="k in tile.keys" :key="k">{{k}}</kbd></p>
                         <button v-if="tile.action" class="help-primary" @click="run(tile.action)">{{tile.actionLabel}}</button>
                     </template>
@@ -1963,6 +1998,11 @@ function initComponent_panel_help(vue) {
         .help-opts { margin-top: 0.7rem; }
         .help-opts > b { font-family: var(--help-mono); font-size: 0.9rem; }
         .help-keys-line { display: flex; gap: 0.3rem; }
+        .help-bindings { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.6rem; align-items: center; margin-bottom: 0.6rem; }
+        .help-bindings code { grid-column: 1 / -1; margin-top: 0.35rem; font-size: 0.8rem; overflow-wrap: anywhere; }
+        .help-binding-glyphs { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; }
+        .help-binding-sep { opacity: 0.6; }
+        .help-binding-what { font-size: 0.85rem; opacity: 0.85; }
         .help-setup { margin: 0.2rem 0 0.6rem; font-size: 0.9rem; }
         .help-setup > :not(summary) { margin-top: 0.4rem; }
 
@@ -2226,6 +2266,7 @@ function initComponent_panel_help(vue) {
             hoverTip(code) { const p = this.hoverPart(code); return p && (HELP_PART_TIPS[p.label] || HELP_PART_TIPS[p.kind] || ""); },
             // From the gallery, where it was is kept: back() goes back there
             leaveGallery() { if (!this.open && this.$refs.scroll) this.galleryScroll = this.$refs.scroll.scrollTop; },
+            bindingEntries(sample) { return helpBindingEntries(Vue.toRaw(this.TP).commands.inputs, sample); },
             openTile(id) { this.leaveGallery(); this.query = ""; this.hover = null; this.open = { tile: id }; this.top(); },
             openConcept(id) { this.leaveGallery(); this.query = ""; this.open = { concept: id }; this.top(); },
             go(place) { if (place) (place.kind == "tile" ? this.openTile(place.id) : this.openConcept(place.id)); },
