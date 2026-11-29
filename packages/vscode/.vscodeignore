@@ -13,3 +13,4 @@ node_modules/@serialport/bindings-cpp/src/**
 node_modules/@serialport/bindings-cpp/binding.gyp
 node_modules/@serialport/bindings-cpp/prebuilds/android-*/**
 .vscode/**
+package.json.orig

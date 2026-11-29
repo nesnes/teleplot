@@ -221,6 +221,10 @@ All messages are objects `{t: type, ...}`; bytes are `Uint8Array` (cloned by VS 
 - `packages/vscode/build.sh [git ref]`: builds the library, copies the webapp (without its tests and tools), `relay.js` and the
   license, `npm ci --omit=dev`, then `npx @vscode/vsce@4.1.1 package` (no development dependency kept): `teleplot-2.0.0.vsix`.
   The README's picture is taken from GitHub at that ref (`--baseImagesUrl`).
+  The version of the extension follows the tag: a ref `v2.x.y[-suffix]` is written into `package.json` for the packaging (and put
+  back after): `v2.0.1` gives `2.0.1`, the version published on the Marketplace (which takes no suffix: betas are never published
+  there, not even as pre-releases, decided 2026-11-29), `v2.0.0-beta.27` gives a VSIX `2.0.0-beta.27` for the GitHub release
+  (VS Code installs it from the file). A branch keeps the version of `package.json`.
 - `packages/vscode/test.sh` (same runner as the other packages, needs `npm ci` and the library built): the real bridge in a fake
   webview with the real library, host core and relay (`tests/helpers.js`): UDP packets, binary messages, commands back to the device,
   a page that does not acknowledge, a taken port, the switch to a running server, serial ports with a fake `serialport` (reading,

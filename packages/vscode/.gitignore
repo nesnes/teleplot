@@ -4,3 +4,4 @@ server/
 LICENSE.txt
 node_modules/
 *.vsix
+package.json.orig
