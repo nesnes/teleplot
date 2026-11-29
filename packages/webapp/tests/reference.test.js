@@ -136,6 +136,6 @@ test('a row is written for the language: the line in Raw text and Terminal, the 
 test('doc/reference.md is what the Reference writes (node packages/webapp/tools/reference-md.js)', () => {
     const written = fs.readFileSync(FILE, 'utf8');
     assert.ok(written === markdown(), 'doc/reference.md is not the Reference of the Help panel: run node packages/webapp/tools/reference-md.js');
-    for (const thing of R.REF_THINGS) assert.ok(written.includes('### ' + thing.title + '\r\n'), thing.title);
+    for (const thing of R.REF_THINGS) assert.ok(written.includes('### ' + thing.title + '\n'), thing.title);
     assert.ok(written.includes('[All documentation](README.md)'));
 });

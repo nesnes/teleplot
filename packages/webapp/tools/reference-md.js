@@ -11,10 +11,10 @@ function loadReference() {
     const code = ['panel-help.js', 'help-reference.js'].map((f) => fs.readFileSync(path.join(WEBAPP, 'components', f), 'utf8')).join('\n');
     return new Function(code + '\nreturn { REF_FAMILIES, REF_THINGS, REF_ROWS, REF_OPTIONS, REF_DRAWINGS, REF_VIEW_COMMON, refRow, refViewRows, refCall, refExample, refRowsOf, refThingsOf, refOptionRows, refSearch, refMatrix, refDrawing, refMarkdown, HELP_SENDERS, HELP_EXAMPLES, helpLine, helpFill, helpPython };')();
 }
-// The page: CRLF, as the other files of doc/
+// The page: LF, as every text file of the repository (.gitattributes)
 function markdown() {
     const { loadTeleplot } = require(path.join(WEBAPP, '..', 'teleplot-js', 'tests', 'helpers', 'load'));
-    return loadReference().refMarkdown(loadTeleplot()).replace(/\r?\n/g, '\r\n');
+    return loadReference().refMarkdown(loadTeleplot()).replace(/\r\n/g, '\n');
 }
 
 module.exports = { loadReference, markdown, FILE };
