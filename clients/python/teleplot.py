@@ -1233,6 +1233,10 @@ class Teleplot:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.bind(("", 0))  # one socket to send and to receive: the server answers where the packets come from
             s.setblocking(False)
+            try:
+                host = socket.gethostbyname(host)  # a name (teleplot.fr): resolved once, not at every send
+            except OSError:
+                pass  # (sendto tries again, and counts its errors)
             self._sockets.append((s, (host, port)))
         for path in ([o["file"]] if isinstance(o["file"], (str, os.PathLike)) else list(o["file"] or [])):
             f = open(path, "wb")

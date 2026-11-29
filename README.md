@@ -19,7 +19,7 @@ Teleplot displays what your program sends, as it sends it: numbers as curves or 
 and behavior trees, positions on a map, shapes, point clouds and cameras in 3D, pictures and depth maps. Send one line of text over UDP or a serial port, and it is
 on screen; arrange dashboards by hand or from your code; keep the data in files; drive your robot from the page.
 
-**Teleplot V2** (this branch, beta) is a rework of the library, the web application and the server, with a much faster display and
+**Teleplot V2** (this branch, beta; online at [teleplot.fr](https://teleplot.fr) once deployed, see [doc/online.md](doc/online.md)) is a rework of the library, the web application and the server, with a much faster display and
 compatible with everything V1 programs send. **Teleplot V1** is online at [teleplot.fr](https://teleplot.fr) and in the VS Code
 extension 1.x ([vscode/](vscode/README.md)): see "Teleplot V1" at the end. The VS Code extension 2.0 is V2: see "In VS Code" below.
 

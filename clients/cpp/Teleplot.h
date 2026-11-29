@@ -61,6 +61,7 @@
 #else
     #include <arpa/inet.h>
     #include <fcntl.h>
+    #include <netdb.h>
     #include <netinet/in.h>
     #include <pthread.h>
     #include <sched.h>
@@ -1710,7 +1711,17 @@ private:
                 out.socket = ::socket(AF_INET, SOCK_DGRAM, 0);
                 out.to.sin_family = AF_INET;
                 out.to.sin_port = htons(spec.port);
-                if (inet_pton(AF_INET, spec.host.c_str(), &out.to.sin_addr) != 1) { out.to.sin_addr.s_addr = htonl(INADDR_LOOPBACK); stats_.sendErrors++; }
+                if (inet_pton(AF_INET, spec.host.c_str(), &out.to.sin_addr) != 1) {
+                    // A name (teleplot.fr): resolved once, when the client starts
+                    addrinfo hints{}, *found = nullptr;
+                    hints.ai_family = AF_INET;
+                    hints.ai_socktype = SOCK_DGRAM;
+                    if (getaddrinfo(spec.host.c_str(), nullptr, &hints, &found) == 0 && found) {
+                        out.to.sin_addr = reinterpret_cast<sockaddr_in*>(found->ai_addr)->sin_addr;
+                        freeaddrinfo(found);
+                    }
+                    else { out.to.sin_addr.s_addr = htonl(INADDR_LOOPBACK); stats_.sendErrors++; }
+                }
                 if (out.socket != BAD_SOCKET_) {
 #ifdef _WIN32
                     u_long nonBlocking = 1;

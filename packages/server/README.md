@@ -5,7 +5,8 @@ pages back to the devices, and serves the web application ([packages/webapp](../
 this is what it is for. A serial port needs no server.
 
 Everything about it (options, who can connect, messages): [doc/server.md](../../doc/server.md). Its UDP part, [`relay.js`](relay.js), is
-also what the VS Code extension ([packages/vscode](../vscode/README.md)) receives telemetry with.
+also what the VS Code extension ([packages/vscode](../vscode/README.md)) receives telemetry with. Its public mode (`--sessions`, HTTPS)
+runs teleplot.fr: [doc/online.md](../../doc/online.md), [`sessions.js`](sessions.js).
 
 ```bash
 npm ci

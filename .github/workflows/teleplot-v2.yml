@@ -7,6 +7,7 @@
 # Every run keeps them as a workflow artifact; pushing a tag "v2..." also publishes them
 # as a GitHub release (a pre-release when the tag has a suffix, ex: v2.0.0-beta.1), and the VS Code extension on the Marketplace
 # (only for a tag without a suffix, and when the repository has the secret VSCE_PAT: a token of the publisher "alexnesnes").
+# The same tags deploy the Linux executable to teleplot.fr (job "deploy", doc/online.md), as does a run started by hand with "deploy".
 
 name: Teleplot V2
 
@@ -16,6 +17,11 @@ on:
     tags: [ "v2*" ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy this build to teleplot.fr (a branch or a beta tag; a tag v2.x.y without suffix deploys by itself)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -192,7 +198,7 @@ jobs:
           cp LICENSE.txt dist/teleplot-webapp/
           echo "${GITHUB_REF_NAME} (${GITHUB_SHA})" > dist/teleplot-webapp/VERSION
           mkdir dist/teleplot-server
-          cp packages/server/main.js packages/server/relay.js packages/server/package.json packages/server/package-lock.json LICENSE.txt dist/teleplot-server/
+          cp packages/server/main.js packages/server/relay.js packages/server/sessions.js packages/server/package.json packages/server/package-lock.json LICENSE.txt dist/teleplot-server/
           cp -r dist/teleplot-webapp dist/teleplot-server/www
           (cd dist && zip -qr teleplot-webapp.zip teleplot-webapp && zip -qr teleplot-server.zip teleplot-server && rm -r teleplot-webapp teleplot-server)
           ls -l dist
@@ -309,3 +315,38 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) echo "A pre-release tag: not published on the Marketplace"; exit 0 ;; esac
           if [ -z "$VSCE_PAT" ]; then echo "No VSCE_PAT secret: not published on the Marketplace"; exit 0; fi
           npx --yes @vscode/vsce@4.1.1 publish --packagePath dist/teleplot-*.vsix
+
+  # teleplot.fr (doc/online.md): the Linux executable of this run, put on the droplet by deploy/teleplot.fr/deploy.sh as the user "deploy".
+  # For a tag v2.x.y without suffix, or a run started by hand with "deploy". Secrets: DEPLOY_HOST, DEPLOY_SSH_KEY (private key of the
+  # user "deploy"), DEPLOY_KNOWN_HOSTS (the line of ssh-keyscan for the droplet). Without them, it says so and stops.
+  deploy:
+    if: (startsWith(github.ref, 'refs/tags/v2') && !contains(github.ref_name, '-')) || inputs.deploy
+    needs: [ build, executables ]
+    runs-on: ubuntu-latest
+    concurrency: teleplot-fr
+    environment:
+      name: teleplot.fr
+      url: https://teleplot.fr
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: teleplot-v2-executables
+          path: executables
+      - name: Deploy to teleplot.fr
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::warning::No DEPLOY_HOST / DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS secrets: teleplot.fr is not deployed"
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh="ssh -i $HOME/.ssh/deploy -o BatchMode=yes deploy@$DEPLOY_HOST"
+          tag="${GITHUB_REF_NAME//\//-}-${GITHUB_SHA::7}"
+          scp -i ~/.ssh/deploy -o BatchMode=yes executables/teleplot-linux-x64 deploy/teleplot.fr/deploy.sh "deploy@$DEPLOY_HOST:/tmp/"
+          $ssh "sh /tmp/deploy.sh '$tag' /tmp/teleplot-linux-x64 && rm -f /tmp/teleplot-linux-x64 /tmp/deploy.sh"

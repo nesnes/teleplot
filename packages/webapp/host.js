@@ -10,6 +10,8 @@
 //   storage()      where small settings are kept, with the calls of localStorage (getItem, setItem). A browser: localStorage
 //   copyText(text) copies a text (a browser: copyText in main.js)
 //   serialUnavailable  why serial ports cannot be opened, when the host says (the Sources panel shows it)
+//   target         where devices send their UDP packets {host, port, online}: on a public server (teleplot.fr, doc/online.md) the address
+//                  of the session of this page, set by main.js (made reactive there); else this machine, port 47269
 //   releaseSerial()    closes the serial ports for an upload by another program, until the device comes back or Reconnect (VS Code);
 //                  null: the Sources panel has no "Release for upload" button
 // and the webapp sets on it, once it is ready:
@@ -34,6 +36,7 @@ for (const [key, value] of Object.entries({
     storage() { return window.localStorage; },
     copyText: null,
     serialUnavailable: "",
+    target: { host: "127.0.0.1", port: 47269, online: false },
     releaseSerial: null,
     openFiles: null,
 })) if (!(key in teleplotHost)) teleplotHost[key] = value;

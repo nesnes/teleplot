@@ -1,0 +1,30 @@
+# Teleplot V2 on teleplot.fr (doc/online.md): the server of a release (one executable, the webapp inside) in its public mode.
+# Installed by setup.sh; the executable is replaced by deploy.sh (CI). Sessions are written when it stops and read back when it starts.
+[Unit]
+Description=Teleplot (teleplot.fr)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=teleplot
+Group=teleplot
+ExecStart=/opt/teleplot/current/teleplot \
+    --port 443 --http-port 80 \
+    --tls-cert /etc/letsencrypt/live/teleplot.fr/fullchain.pem --tls-key /etc/letsencrypt/live/teleplot.fr/privkey.pem \
+    --acme-webroot /var/lib/teleplot/acme \
+    --sessions 20000-29999 --public-host teleplot.fr --session-idle 360 --session-file /var/lib/teleplot/sessions.json
+# Ports 80 and 443 without root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+# Only what it needs
+ProtectSystem=strict
+ReadWritePaths=/var/lib/teleplot
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

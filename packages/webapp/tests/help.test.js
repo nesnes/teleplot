@@ -547,3 +547,16 @@ test('what the page sends is shown in the conversation of the Control tiles, exa
         assert.ok(!HELP_EXAMPLES.includes(e), 'never sent by the panel');
     }
 });
+
+test('on a public server (teleplot.fr) the lines and the set-up send to the address of the session', () => {
+    const online = new Function('teleplotHost', code + '\nreturn { HELP_SENDERS, HELP_TILES, helpLine };')({ target: { host: 'teleplot.fr', port: 23456, online: true } });
+    const text = (line) => line.parts.map((p) => p.text).join('');
+    const first = online.HELP_TILES[0].examples[0];
+    assert.match(text(online.helpLine('sh', first)), / \| nc -u -w0 teleplot\.fr 23456$/);
+    const setup = (id) => online.HELP_SENDERS.find((s) => s.id == id).setup;
+    assert.equal(setup('py'), 'from teleplot import Teleplot\ntp = Teleplot(udp=("teleplot.fr", 23456))');
+    assert.equal(setup('cpp'), '#include "Teleplot.h"\nTeleplot tp(Teleplot::Options().udp("teleplot.fr", 23456));');
+    assert.match(online.HELP_SENDERS.find((s) => s.id == 'sh').setupNote, /teleplot\.fr receives UDP port 23456 for this page alone/);
+    // Not a public server: this machine, as before
+    assert.match(text(helpLine('sh', first)), / \| nc -u -w0 127\.0\.0\.1 47269$/);
+});

@@ -246,3 +246,27 @@ test('a server that closes is tried again later; retry() does it now; disconnect
     assert.equal(T.connection.removeConnection(conn), true);
     assert.equal(T.connection.connections.length, 0);
 });
+
+test('a public server: the session is asked for by its token, kept from the hello for the next tries, and the application is told', () => {
+    const T = loadTeleplot();
+    const told = [];
+    T.connection.onSessionHooks.push((conn, session, token) => told.push([session, token]));
+    const conn = T.connection.addConnectionTeleplotServer('teleplot.fr', 443, { session: '' });
+    const ws = FakeWebSocket.instances.at(-1);
+    assert.equal(ws.url, 'ws://teleplot.fr:443/?session=');
+    ws.onopen();
+    ws.onmessage({ data: JSON.stringify({ hello: { readOnly: false, senders: {}, session: { token: 'abc_123', host: 'teleplot.fr', udpPort: 23456 } } }) });
+    assert.deepEqual(conn.session, { host: 'teleplot.fr', udpPort: 23456 });
+    assert.equal(conn.udp.port, 23456, 'the Sources panel shows the UDP port of the session');
+    assert.deepEqual(told, [[{ host: 'teleplot.fr', udpPort: 23456 }, 'abc_123']]);
+    ws.onclose({});
+    T.__timers.run();
+    assert.equal(FakeWebSocket.instances.at(-1).url, 'ws://teleplot.fr:443/?session=abc_123', 'the next try asks for the same session');
+    // The range is full
+    FakeWebSocket.instances.at(-1).onmessage({ data: JSON.stringify({ hello: { readOnly: true, senders: {}, session: { error: 'Every UDP port of this server is taken: try again later.' } } }) });
+    assert.match(conn.closeReason, /Every UDP port/);
+    // A server that is not public: nothing asked, nothing told
+    const local = T.connection.addConnectionTeleplotServer('localhost', 8080);
+    assert.equal(FakeWebSocket.instances.at(-1).url, 'ws://localhost:8080');
+    assert.equal(local.session, null);
+});

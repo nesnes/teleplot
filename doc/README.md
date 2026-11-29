@@ -13,6 +13,7 @@ Back to the project: [README](../README.md).
 | [telecmd.md](telecmd.md) | Commands: settings and actions the page sends back to a device |
 | [sources.md](sources.md) | Where data comes from (server, serial port, page), times since boot, the Sources panel |
 | [server.md](server.md) | The Teleplot server: options, who can connect, messages, slow pages |
+| [online.md](online.md) | teleplot.fr: the server's public mode (a UDP port per visitor, HTTPS), the droplet, the deploy by the CI |
 | [files.md](files.md) | Data files (text, binary, CSV): export, import, the Export and import panel |
 | [reference.md](reference.md) | What every value does: telemetries, shapes, describing, commands, views and their options, dashboards, client calls, in every language (the Reference tab of the Help panel, generated) |
 

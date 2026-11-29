@@ -31,9 +31,14 @@ function initComponent_welcome(vue) {
                             <b>From your code</b>
                             <div class="welcome-path" role="img" :aria-label="codePath.label">
                                 <span class="welcome-node" title="Your code"><svg viewBox="0 0 24 24"><polyline points="8 6 2 12 8 18"/><polyline points="16 6 22 12 16 18"/></svg><span v-if="codePath.from" class="welcome-addr">{{codePath.from}}</span></span>
-                                <span class="welcome-hop" :class="codePath.udp" title="UDP port 47269 of this computer (from another one, its address instead of 127.0.0.1)"><span>UDP 47269</span></span>
+                                <span class="welcome-hop" :class="codePath.udp" :title="target.online ? 'UDP port ' + target.port + ' of ' + target.host + ': for this page alone' : 'UDP port 47269 of this computer (from another one, its address instead of 127.0.0.1)'"><span>UDP {{target.port}}</span></span>
                                 <span class="welcome-node" title="The Teleplot server"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span>
                                 <span class="welcome-hop" :class="codePath.ws" title="WebSocket from the server to this page"><span>WebSocket</span><i v-if="codePath.ws == 'bad'" class="welcome-cut">✕</i></span>
+                            </div>
+                            <div v-if="target.online" class="welcome-target">
+                                <span>Your address</span><code>{{target.host}}:{{target.port}}</code>
+                                <button class="welcome-copy" :class="{done: copied == 'target'}" :title="copied == 'target' ? 'Copied' : 'Copy the address'" @click="copy('target', target.host + ':' + target.port)"><i :class="copied == 'target' ? 'icofont-check' : 'icofont-copy'"></i></button>
+                                <span class="welcome-sub">UDP port {{target.port}} of {{target.host}} is yours: what is sent to it comes to this page (it stays yours when you come back with this browser).</span>
                             </div>
                             <div class="welcome-langs">
                                 <div class="welcome-seg" role="radiogroup" aria-label="How your code sends data">
@@ -165,6 +170,10 @@ function initComponent_welcome(vue) {
         .welcome-seg { display: flex; padding: 0.15rem; margin-top: 0.2rem; border-radius: 0.55rem; background: color-mix(in srgb, var(--color-text) 7%, transparent); }
         .welcome-seg button { flex: 1 1 auto; padding: 0.2rem 0.3rem; white-space: nowrap; border: none; border-radius: 0.45rem; background: none; color: var(--color-text-muted); font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
         .welcome-seg button.on { background: var(--color-bg-light); color: var(--color-text); box-shadow: 0 1px 3px var(--color-shadow); }
+        .welcome-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; padding: 0.45rem 0.55rem; border-radius: 0.5rem; border: 1px solid var(--color-primary); background: color-mix(in srgb, var(--color-primary) 8%, transparent); }
+        .welcome-target > span:first-child { font-size: 0.8rem; color: var(--color-text-muted); }
+        .welcome-target code { font: 700 1.05rem ui-monospace, Consolas, monospace; color: var(--color-text); }
+        .welcome-target .welcome-sub { flex-basis: 100%; }
         .welcome-cmd { display: flex; align-items: flex-start; gap: 0.4rem; padding: 0.45rem 0.55rem; border-radius: 0.5rem; background: var(--color-bg); border: 1px solid var(--color-bg-dark); }
         .welcome-cmd code { flex: 1; min-width: 0; font: 0.88rem/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--color-text); }
         .welcome-copy { flex: none; border: none; background: none; color: var(--color-primary); cursor: pointer; font-size: 1rem; padding: 0 0.1rem; }
@@ -277,7 +286,7 @@ function initComponent_welcome(vue) {
                 if (!servers.length) problem = "No Teleplot server configured: add one in the Sources panel (or use a serial port, a file).";
                 else if (!connected.length) problem = "The Teleplot server at " + servers[0].name + " does not answer: start it (or use a serial port, a file).";
                 const udp = fed ? "ok" : "wait", ws = problem ? "bad" : "ok";
-                const label = "Your code, UDP 47269, the server, WebSocket, this page: " + (problem ? "the server does not answer" : (fed ? "data came" + (from ? " from " + from : "") : "the server is listening, nothing came yet"));
+                const label = "Your code, UDP " + this.target.port + ", the server, WebSocket, this page: " + (problem ? "the server does not answer" : (fed ? "data came" + (from ? " from " + from : "") : "the server is listening, nothing came yet"));
                 return { udp, ws, from, problem, label };
             },
             // The path from a board: solid once a port that is open has given something
@@ -301,6 +310,7 @@ function initComponent_welcome(vue) {
                 const note = { py: "With clients/python/teleplot.py (the Help has its set-up).", cpp: "With clients/cpp/Teleplot.h (the Help has its set-up).", ino: "With the Arduino library, on the serial port: open it below." }[this.sender] || "";
                 return { text: line.parts.map((p) => p.text).join(""), note };
             },
+            target() { return helpTarget(); }, // (where devices send: this computer, or the address of the session on teleplot.fr)
             serialSupported() { return this.TP.connection.serialSupported(); },
             senderName() { const s = HELP_SENDERS.find((s) => s.id == this.sender); return s ? s.name : ""; },
         },

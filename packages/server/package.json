@@ -16,7 +16,7 @@
     "express-ws": "^5.0.2"
   },
   "pkg": {
-    "scripts": ["main.js", "relay.js"],
+    "scripts": ["main.js", "relay.js", "sessions.js"],
     "assets": "www/**",
     "targets": ["node22-linux-x64", "node22-linux-arm64", "node22-macos-x64", "node22-macos-arm64", "node22-win-x64"],
     "outputPath": "build"

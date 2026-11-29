@@ -17,6 +17,7 @@ const RELAY_DEFAULTS = {
     batch: 50,            // Packets are grouped and sent to the pages every "batch" ms (0 = each packet as it arrives)
     maxBuffer: 64,        // MB waiting to be sent to a page above which packets are dropped for it
     readOnly: false,      // Commands of the pages are refused
+    rawCommands: true,    // The raw {cmd} messages of the pages are sent to cmdHost:cmdPort (false: a public server, doc/online.md)
 };
 
 // Commands that Teleplot V1 pages send to the server itself (its serial ports, which this server does not have): not for the device
@@ -35,7 +36,7 @@ function describeListenError(error, what, port, argument) {
 }
 
 // A relay, not listening yet. options: see RELAY_DEFAULTS, and log (function called with each line to print).
-// Returns { listen(), close(), addPage(page), removePage(page), receive(page, text), pages, warn(key, text) }:
+// Returns { listen(), close(), addPage(page, extraHello), removePage(page), receive(page, text), pages, warn(key, text) }:
 //   listen() resolves with the UDP port once it is bound, rejects with an Error whose message can be shown (and .code: "EADDRINUSE"...)
 //   receive(page, text) is a message of a page (a command)
 function createRelay(userOptions = {}) {
@@ -54,11 +55,12 @@ function createRelay(userOptions = {}) {
     }
 
     // ---- Pages
-    function addPage(page) {
+    // extra: more fields of the hello ({session} on a public server)
+    function addPage(page, extra = {}) {
         page.dropped = 0; // Packets not sent to this page since it was last told (it was too slow)
         pages.add(page);
         // Tell the page it can send commands back, and who sent what (it will be told of new senders as they come)
-        page.send(JSON.stringify({ hello: { readOnly: options.readOnly, senders: senderTable() } }), { binary: false });
+        page.send(JSON.stringify({ hello: Object.assign({ readOnly: options.readOnly, senders: senderTable() }, extra) }), { binary: false });
     }
     function removePage(page) { pages.delete(page); }
 
@@ -79,6 +81,7 @@ function createRelay(userOptions = {}) {
         }
         if (typeof message.cmd != "string" || message.cmd == "") return warn("command format", 'Ignored a message from a page: no "cmd" text in it.');
         if (SERVER_COMMANDS.has(message.cmd)) return;
+        if (!options.rawCommands) return warn("raw command", "Refused a raw command of a page: this server does not forward them (commands of settings and buttons go back to the device).");
         if (options.readOnly) return warn("read only", "Refused a command of a page: the server is read-only (--read-only).");
         udp.send(message.cmd, options.cmdPort, options.cmdHost, (error) => {
             if (error) warn("command send", `A command could not be sent to ${options.cmdHost}:${options.cmdPort}: ${error.message}`);

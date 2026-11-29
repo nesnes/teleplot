@@ -27,6 +27,11 @@ class ConnectionTeleplotServer extends Connection{
         this.displayName = "";
         this.relayedBy = ""; // Who relays the UDP packets, for display: "" = a Teleplot server
         this.closeReason = ""; // Why the last socket closed, when it said (the reason of its close event)
+        // A public server (teleplot.fr, doc/online.md) gives each page a session: a UDP port of its own. sessionToken: asked for when
+        // connecting (null: not asked, "": a new one), kept from the hello so that a try again gets the same port. session: what the
+        // server said {host, udpPort} (null: not a public server), or {error}
+        this.sessionToken = null;
+        this.session = null;
     }
 
     connect(_address, _port){
@@ -42,7 +47,7 @@ class ConnectionTeleplotServer extends Connection{
         clearTimeout(this.retryTimer);
         if(this.socket) { this.socket.onclose = null; this.socket.close(); } // A try that is replaced must not plan another one
         const secure = typeof location !== "undefined" && location.protocol == "https:"; // (an https page may not open ws://: a server behind an https proxy)
-        const url = (secure ? "wss://" : "ws://")+this.address+":"+this.port;
+        const url = (secure ? "wss://" : "ws://")+this.address+":"+this.port+(this.sessionToken !== null ? "/?session="+encodeURIComponent(this.sessionToken) : "");
         this.socket = this.createSocket ? this.createSocket(url) : new WebSocket(url);
         this.socket.binaryType = "arraybuffer"; // Default is Blob, whose async decoding doesn't guarantee the packets order
         this.socket.onopen = (event) => {
@@ -78,6 +83,7 @@ class ConnectionTeleplotServer extends Connection{
                 this.writes = true;
                 this.readOnly = msg.hello.readOnly === true;
                 this.senders = Object.assign({}, msg.hello.senders);
+                if(msg.hello.session) this.__session(msg.hello.session);
                 return;
             }
             if(msg.senders) Object.assign(this.senders, msg.senders);
@@ -101,6 +107,20 @@ class ConnectionTeleplotServer extends Connection{
             }
         };
         return true;
+    }
+
+    // The session a public server gave this page: its UDP port is where the devices send (shown by the page), its token is asked for
+    // again on the next tries; the application is told (TELEPLOT.connection.onSessionHooks), to keep the token and show the address
+    __session(session) {
+        if(session.error) { this.session = { error: String(session.error) }; this.closeReason = this.session.error; }
+        else {
+            this.session = { host: String(session.host || this.address), udpPort: Number(session.udpPort) };
+            if(typeof session.token == "string" && this.sessionToken !== null) this.sessionToken = session.token;
+            this.udp.port = this.session.udpPort;
+        }
+        for(let hook of TELEPLOT.connection.onSessionHooks) {
+            try { hook(this, this.session, this.sessionToken); } catch(e) { console.error(e); }
+        }
     }
 
     // Text packets from the server: { time, packets: [[time, text, sender]...], dropped }. Each packet comes with the time the server
@@ -200,7 +220,11 @@ class ConnectionTeleplotServer extends Connection{
 
 
 
+// Called when a public server gives a connection its session: hook(connection, session {host, udpPort} or {error}, token)
+TELEPLOT.connection.onSessionHooks = [];
+
 // options: { socket: (url) => an object shaped like a WebSocket, used instead of a WebSocket; name: shown instead of address:port;
+// session: the token of the session kept from a public server ("" = ask for one: the server ignores it when it is not public);
 // relayedBy: who relays the UDP packets ("VS Code") }. Used by the VS Code extension, whose webview gets the messages of its relay
 // through postMessage (doc/vscode.md)
 TELEPLOT.connection.addConnectionTeleplotServer = function(address=window.location.hostname, port=window.location.port, options={}) {
@@ -208,6 +232,7 @@ TELEPLOT.connection.addConnectionTeleplotServer = function(address=window.locati
     if(typeof options.socket === "function") created.createSocket = options.socket;
     if(options.name) created.displayName = String(options.name);
     if(options.relayedBy) created.relayedBy = String(options.relayedBy);
+    if(typeof options.session === "string") created.sessionToken = options.session;
     TELEPLOT.connection.connections.push(created);
     let conn = TELEPLOT.connection.connections[TELEPLOT.connection.connections.length - 1]; // (as the list holds it: reactive when the application made it so)
     conn.connect(address,port);

@@ -6,6 +6,8 @@ if (!teleplotHost.ownsTheme) {
     darkQuery?.addEventListener?.("change", (event) => { document.documentElement.dataset["theme"] = event.matches ? "dark" : "light"; });
 }
 
+const SESSION_KEY = "teleplot.session"; // The token of the session a public server gave this browser (doc/online.md)
+
 var app = Vue.createApp({
     data() {
         return {
@@ -205,11 +207,22 @@ var app = Vue.createApp({
         Vue.provide("ctx", this.ctx);
         Vue.provide("editor", this.editor);
 
-        // Create default connection: the server the page came from, or what the host gives (host.js)
+        // Create default connection: the server the page came from, or what the host gives (host.js). A public server (teleplot.fr,
+        // doc/online.md) gives the page a session, a UDP port of its own: its token is kept (the same port when the page comes back) and
+        // its address is where the page says to send (teleplotHost.target, read by the Help and the welcome screen)
+        teleplotHost.target = Vue.reactive(Object.assign({}, teleplotHost.target));
         if (teleplotHost.connect) teleplotHost.connect(this.TP);
         else {
             const server = defaultServer();
-            this.TP.connection.addConnectionTeleplotServer(server.address, server.port);
+            let token = "";
+            try { token = teleplotHost.storage().getItem(SESSION_KEY) || ""; } catch (e) { /* (not kept: a new session) */ }
+            const connection = this.TP.connection.addConnectionTeleplotServer(server.address, server.port, { session: token });
+            Vue.toRaw(this.TP).connection.onSessionHooks.push((conn, session, kept) => {
+                if (conn.id !== connection.id) return;
+                if (session.error) return;
+                try { teleplotHost.storage().setItem(SESSION_KEY, kept); } catch (e) { /* (not kept) */ }
+                Object.assign(teleplotHost.target, { host: session.host, port: session.udpPort, online: true });
+            });
         }
         startSourcesMonitor(this.TP); // The Sources panel shows the last minute of the data rate, even when it is opened later
     }

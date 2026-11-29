@@ -945,13 +945,30 @@ function helpSchema(kind) {
     return helpSvg(W, H, s);
 }
 
+// Where devices send their UDP packets: the Teleplot server of this machine, or on a public server (teleplot.fr, doc/online.md) the
+// address of this page's session ({host, port, online}: teleplotHost.target, set by main.js, reactive)
+function helpTarget() {
+    const target = typeof teleplotHost !== "undefined" && teleplotHost.target;
+    return target && target.online ? target : { host: "127.0.0.1", port: 47269, online: false };
+}
+
 // How the user sends data: lines of the text protocol from a terminal, or the calls of the client library of a language (the same calls in
-// C++, Python and Arduino: doc/cpp-client-api.md, doc/python-client-api.md). `setup` is what a program needs once, before the first line.
+// C++, Python and Arduino: doc/cpp-client-api.md, doc/python-client-api.md). `setup` is what a program needs once, before the first line
+// (on a public server, with the address of the session).
 const HELP_SENDERS = [
     { id: "raw", name: "Raw text", sub: "the lines alone", setup: "", setupNote: "" },
-    { id: "sh", name: "Terminal", sub: "UDP, one line", setup: "", setupNote: "Nothing to install: nc comes with Linux and macOS. The Teleplot server receives UDP port 47269 and passes it on to this page (see Sources)." },
-    { id: "py", name: "Python", sub: "teleplot.py", setup: "from teleplot import Teleplot\ntp = Teleplot.instance()  # 127.0.0.1:47269", setupNote: "clients/python/teleplot.py: one file, Python 3.9+, nothing to install. What it is given is sent every 20 ms (and at the end of the program); call tp.poll() in your loop when the page can change something (settings, buttons)." },
-    { id: "cpp", name: "C++", sub: "Teleplot.h", setup: "#include \"Teleplot.h\"\nTeleplot& tp = Teleplot::instance();  // 127.0.0.1:47269", setupNote: "clients/cpp/Teleplot.h: one header, C++17, Linux, macOS, Windows. What it is given is sent every 20 ms by itself; call tp.poll() in your loop when the page can change something (settings, buttons)." },
+    { id: "sh", name: "Terminal", sub: "UDP, one line", setup: "", get setupNote() {
+        const t = helpTarget();
+        return "Nothing to install: nc comes with Linux and macOS. " + (t.online ? `${t.host} receives UDP port ${t.port} for this page alone and passes it on to it (see Sources).` : "The Teleplot server receives UDP port 47269 and passes it on to this page (see Sources).");
+    } },
+    { id: "py", name: "Python", sub: "teleplot.py", get setup() {
+        const t = helpTarget();
+        return "from teleplot import Teleplot\n" + (t.online ? `tp = Teleplot(udp=("${t.host}", ${t.port}))` : "tp = Teleplot.instance()  # 127.0.0.1:47269");
+    }, setupNote: "clients/python/teleplot.py: one file, Python 3.9+, nothing to install. What it is given is sent every 20 ms (and at the end of the program); call tp.poll() in your loop when the page can change something (settings, buttons)." },
+    { id: "cpp", name: "C++", sub: "Teleplot.h", get setup() {
+        const t = helpTarget();
+        return "#include \"Teleplot.h\"\n" + (t.online ? `Teleplot tp(Teleplot::Options().udp("${t.host}", ${t.port}));` : "Teleplot& tp = Teleplot::instance();  // 127.0.0.1:47269");
+    }, setupNote: "clients/cpp/Teleplot.h: one header, C++17, Linux, macOS, Windows. What it is given is sent every 20 ms by itself; call tp.poll() in your loop when the page can change something (settings, buttons)." },
     { id: "ino", name: "Arduino", sub: "Teleplot library", setup: "#include <Teleplot.h>\nTeleplot tp(Serial);  // in setup(): Serial.begin(115200);", setupNote: "The library clients/arduino/Teleplot (copy it into the libraries folder of your sketchbook): lines on the serial port, to open in the Sources panel (Chrome or Edge). Call tp.poll() in loop() when the page can change something." },
 ]
 
@@ -1320,11 +1337,12 @@ function helpLine(senderId, example, shown = helpFill(example.code), now = Date.
     // A message with double quotes in it (a text, a url) is put between single quotes
     const q = shown.includes("\"") ? "'" : "\"";
     if (senderId == "raw") return { parts: message, note: "" }; // (what a device writes: on a serial port after >, in a file, in a UDP packet)
-    if (senderId == "sh") return wrap("echo " + q, message, q + " | nc -u -w0 127.0.0.1 47269");
+    const target = helpTarget();
+    if (senderId == "sh") return wrap("echo " + q, message, q + ` | nc -u -w0 ${target.host} ${target.port}`);
     const code = helpLib(senderId, example);
     if (code === null) {
         const sender = HELP_SENDERS.find((s) => s.id == senderId);
-        return { parts: message, note: example.libNote || "No call of the " + (sender ? sender.name : "") + " client for this one: send this line as text (UDP port 47269, or > and the line on a serial port)." };
+        return { parts: message, note: example.libNote || "No call of the " + (sender ? sender.name : "") + ` client for this one: send this line as text (UDP port ${target.port}, or > and the line on a serial port).` };
     }
     // The calls with the message as given, then its values replaced by the shown ones, in order
     const base = helpFill(example.code, now);

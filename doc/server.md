@@ -26,6 +26,7 @@ Releases also have it as one executable per platform (`teleplot-<os>-<arch>`), w
 | `--max-buffer <MB>` | 64 | Data waiting for a page that is too slow, above which packets are dropped for it |
 | `--www <folder>` | `www/` next to `main.js`, or `../webapp` | Folder of the webapp to serve |
 | `--serve [/url=]<folder>` | | Also serve the files of this folder. Can be repeated |
+| `--sessions`, `--public-host`, `--session-idle`, `--session-file`, `--tls-cert`, `--tls-key`, `--http-port`, `--acme-webroot` | | A public server (teleplot.fr): a UDP port per visitor, HTTPS. See [online.md](online.md) |
 | `--help`, `--version` | | |
 
 `--name value` and `--name=value` are both read. The server only says it started once both ports are open; when one is taken it says which, and stops.

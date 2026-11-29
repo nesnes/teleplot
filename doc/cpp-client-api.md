@@ -459,7 +459,7 @@ A source whose times are before 1973 (under 1e11 ms) is dated by the page from w
 
 ### `Teleplot::Options` (full header)
 
-Outputs, as many as wanted: `udp(host, port)` (none given: `udp("127.0.0.1", 47269)`), `file(path)` (binary data file, see
+Outputs, as many as wanted: `udp(host, port)` (none given: `udp("127.0.0.1", 47269)`; the host is an IPv4 address or a name, resolved once when the client starts: `udp("teleplot.fr", 23456)` for a session of teleplot.fr, see [online.md](online.md)), `file(path)` (binary data file, see
 [`files.md`](files.md)), `output(function<void(const std::byte*, size_t)>)`. Then `name("")` (client name; empty: the name of the program), `clientId(0)` (0: from the name),
 `flushInterval(ms 20)` (0: only on `flush()` / `poll()`), `sendFrom(Caller | Thread)`, `describeInterval(ms 5000)`,
 `publishInterval(ms 200)` (settings), `maxQueuedBytes(1 MB)` (beyond: the oldest samples go first, counted),
