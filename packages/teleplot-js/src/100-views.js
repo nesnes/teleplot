@@ -325,6 +325,22 @@ TELEPLOT.view.pinLegend = function(view, rect){
     }
 };
 
+// A ResizeObserver whose fn runs at the next frame, once for the changes of a frame (undefined without ResizeObserver). Work done inside the
+// observer that changes sizes (the columns of a grid, the frame of a picture) made the page's scrollbar come and go in the same frame:
+// "ResizeObserver loop completed with undelivered notifications" (the robot sample in a VS Code panel). observe() more elements on it.
+TELEPLOT.view.observeResize = function(element, fn){
+    if(typeof ResizeObserver !== "function") return undefined;
+    let pending = false;
+    let later = (run) => typeof requestAnimationFrame === "function" ? requestAnimationFrame(run) : run();
+    let observer = TELEPLOT.Vue.markRaw(new ResizeObserver(() => {
+        if(pending) return;
+        pending = true;
+        later(() => { pending = false; fn(); });
+    }));
+    if(element) observer.observe(element);
+    return observer;
+};
+
 TELEPLOT.view.telemetryTip = function(telem) {
     if(!telem) return "";
     let name = telem.getAttribute(TELEPLOT.protocol.TELEM_ATTR_NAME) || String(telem.id), unit = telem.getAttribute(TELEPLOT.protocol.TELEM_ATTR_UNIT);

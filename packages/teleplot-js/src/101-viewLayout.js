@@ -92,10 +92,7 @@ class ViewLayout extends Views {
 
         // The grid follows the width of the element (window resized, panel opened...) and its own settings
         this.__measureGrid(element);
-        if (typeof ResizeObserver === "function") {
-            this.__resizeObserver = new ResizeObserver(() => this.__measureGrid(element));
-            this.__resizeObserver.observe(element);
-        }
+        this.__resizeObserver = TELEPLOT.view.observeResize(element, () => this.__measureGrid(element));
         this.__stopGridWatch = TELEPLOT.Vue.watch(() => [this.layout.columnWidth, this.layout.gap], () => this.__measureGrid(element));
     }
 

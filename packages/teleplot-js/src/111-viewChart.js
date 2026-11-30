@@ -161,15 +161,8 @@ class ViewChart extends ViewTelemetries{
         if(typeof ResizeObserver === "undefined" || !legendEl) return;
         if(view.legendObserver && view.legendObserved !== legendEl) ViewChart.unwatchLegend(view); // (the view was mounted again)
         if(!view.legendObserver) {
-            let pending = false;
-            let later = (fn) => typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : fn();
-            view.legendObserver = TELEPLOT.Vue.markRaw(new ResizeObserver(() => {
-                if(pending) return;
-                pending = true;
-                later(() => { pending = false; relayout(); }); // (next frame: folding changes no size it watches, but never inside the observer)
-            }));
+            view.legendObserver = TELEPLOT.view.observeResize(legendEl, relayout); // (next frame: folding changes no size it watches, but never inside the observer)
             view.legendObserved = legendEl;
-            view.legendObserver.observe(legendEl);
         }
         for(let block of legendEl.children) view.legendObserver.observe(block); // (entries come and go with the series: observing twice does nothing)
     }

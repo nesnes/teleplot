@@ -258,8 +258,7 @@ class PictureFrame extends ViewScene3D {
         this.values.key = "";
         this.lastKey = "";
         let stage = element.querySelector(".teleplot-js-image-stage");
-        this.stageObserver = new ResizeObserver(() => this.__layoutFrame());
-        this.stageObserver.observe(stage);
+        this.stageObserver = TELEPLOT.view.observeResize(stage, () => this.__layoutFrame());
     }
 
     __imageLoaded(img) {
