@@ -107,15 +107,19 @@ int main(int argc, char** argv) {
         CHECK("load: not a picture, said", !load(out + "/load.txt") && !load(out + "/missing.png"));
     }
 
-    // shrink: averages of whole squares
+    // shrink: the pixel in the middle of each whole square, never an average
     {
         std::uint8_t gray[4 * 3] = { 0, 2, 10, 20, 4, 6, 30, 40, 99, 99, 99, 99 };
         Image small = shrink(Pixels{ gray, 4, 3, Gray8 }, 2);
-        CHECK("shrink: 4x3 by 2 is 2x1, averages (rounded)", small.width == 2 && small.height == 1 && small.data[0] == 3 && small.data[1] == 25);
+        CHECK("shrink: 4x3 by 2 is 2x1, the middle pixel of each square", small.width == 2 && small.height == 1 && small.data[0] == 6 && small.data[1] == 40);
         std::uint16_t depth[4] = { 1000, 3000, 5000, 7001 };
         Image d = shrink(Pixels{ depth, 2, 2, Gray16 }, 2);
         std::uint16_t v; std::memcpy(&v, d.data.data(), 2);
-        CHECK("shrink: Gray16 stays 16 bits", d.format == Gray16 && v == 4000);
+        CHECK("shrink: Gray16 stays 16 bits", d.format == Gray16 && v == 7001);
+        float values[9] = { 0.5f, 1.5f, 2.5f, 3.5f, 4.5f, 5.5f, 6.5f, 7.5f, 8.5f };
+        Image f = shrink(Pixels{ values, 3, 3, Float32 }, 3);
+        float fv; std::memcpy(&fv, f.data.data(), 4);
+        CHECK("shrink: Float32 keeps the value of its middle pixel", f.format == Float32 && f.width == 1 && fv == 4.5f);
         std::vector<std::uint8_t> yuyv = picture(YUYV, 38, 23);
         Image rgb = shrink(Pixels{ yuyv.data(), 38, 23, YUYV }, 3);
         CHECK("shrink: YUYV gives RGB8", rgb.format == RGB8 && rgb.width == 12 && rgb.height == 7 && rgb.data.size() == 12 * 7 * 3);

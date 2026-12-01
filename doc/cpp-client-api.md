@@ -320,7 +320,7 @@ pixels, `pixelsOf()`), no undistortion (pictures are never modified). C++17, no 
 | `Picture{type, bytes, error}` | what `image(picture)` sends; empty bytes: it failed, `error` says why (nothing is sent) |
 | `load(path)` → `Picture` | a .jpg / .png file as it is (recognized by its first bytes, not by its name) |
 | `typeOf(bytes, size)` | `Jpeg`, `Png`, or nothing |
-| `shrink(pixels, factor)` → `Image` | smaller by a whole factor, each pixel the average of a square (the camera's intrinsics stay right: the protocol takes any size of the same proportions); `YUYV` gives `RGB8`; not `Float32` (an empty `Image`) |
+| `shrink(pixels, factor)` → `Image` | smaller by a whole factor, each pixel the one in the middle of its square, never an average (Teleplot never sends a value the camera did not give; the camera's intrinsics stay right: the protocol takes any size of the same proportions); `YUYV` gives `RGB8` |
 | `copy(pixels)` → `Image` | pixels it holds (an `Image` is also a `Pixels`) |
 | `send(telemetry, pixels[, time][, Jpeg{} \| Png{} \| Raw{}])` | encoded on the encoding thread of the Teleplot, then sent; dated when asked (or at `time`); the pixels are copied first (an `Image&&` is taken without copy) |
 | `stats(tp)` | `encoded`, `replaced`, `failed`, `priorityRefused` |

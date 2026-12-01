@@ -11,8 +11,8 @@
 //     TeleplotImage::send(tp.telemetry("depth"), depth, TeleplotImage::Raw{}); // the numbers as they are (Gray16, Float32): no encoding
 //
 // encode(): JPEG (baseline, 4:2:0), PNG (lossless) or Raw (plain numbers, for depth maps: Gray16 or Float32). Pixels: Gray8,
-// Gray16 (PNG, Raw), Float32 (Raw only), RGB8, BGR8, RGBA8, BGRA8 (JPEG drops alpha), YUYV (webcams). load(): a .jpg / .png file, as it is. shrink(): smaller by a whole factor (the camera of a picture
-// stays right: its intrinsics hold for any size of the same proportions).
+// Gray16 (PNG, Raw), Float32 (Raw only), RGB8, BGR8, RGBA8, BGRA8 (JPEG drops alpha), YUYV (webcams). load(): a .jpg / .png file, as it is. shrink(): smaller by a whole factor, keeping one pixel of
+// each square, never an average (the camera of a picture stays right: its intrinsics hold for any size of the same proportions).
 // send(): one encoding thread per Teleplot, a slot per telemetry: the picture being encoded always finishes and is sent; of the
 // ones asked meanwhile only the latest is kept (the others are counted in stats()). The thread's priority: Teleplot's
 // threadPriority() and threadAffinity() (default: one step under the thread that called send(), on its CPUs). TELEPLOT_SINGLE_THREAD: encoded
@@ -491,44 +491,26 @@ namespace TeleplotImage {
         return picture;
     }
 
-    // Smaller by a whole factor (2: half the width and height): each pixel is the average of factor x factor pixels; what does not
-    // fill a whole square at the right and bottom edges is left out. YUYV gives RGB8. Not for Float32 (an empty Image).
+    // Smaller by a whole factor (2: half the width and height): each pixel is one of the pixels it stands for, the one in the middle of
+    // its factor x factor square (nothing is averaged: every value sent is one the camera gave); what does not fill a whole square at the
+    // right and bottom edges is left out. YUYV gives RGB8.
     inline Image shrink(Pixels const& p, int factor) {
         Image image;
-        if (detail::check(p) != "" || factor < 1 || p.format == Float32) { return image; }
+        if (detail::check(p) != "" || factor < 1) { return image; }
         image.width = p.width / factor;
         image.height = p.height / factor;
         image.format = p.format == YUYV ? RGB8 : p.format;
         if (image.width == 0 || image.height == 0) { image.width = image.height = 0; return image; }
-        int channels = static_cast<int>(detail::bytesPerPixel(image.format)) / (image.format == Gray16 ? 2 : 1);
-        image.data.resize(static_cast<std::size_t>(image.width) * image.height * detail::bytesPerPixel(image.format));
-        std::vector<std::uint32_t> sums(static_cast<std::size_t>(image.width) * channels);
+        std::size_t size = detail::bytesPerPixel(image.format);
+        image.data.resize(static_cast<std::size_t>(image.width) * image.height * size);
         std::vector<std::uint8_t> rgb(p.format == YUYV ? static_cast<std::size_t>(p.width) * 3 : 0);
+        int middle = factor / 2;
         for (int oy = 0; oy < image.height; ++oy) {
-            std::fill(sums.begin(), sums.end(), 0);
-            for (int dy = 0; dy < factor; ++dy) {
-                const std::uint8_t* in = detail::row(p, oy * factor + dy);
-                if (p.format == YUYV) { detail::rgbRow(p, oy * factor + dy, rgb.data()); in = rgb.data(); }
-                for (int ox = 0; ox < image.width; ++ox) {
-                    for (int dx = 0; dx < factor; ++dx) {
-                        std::size_t x = static_cast<std::size_t>(ox * factor + dx);
-                        for (int c = 0; c < channels; ++c) {
-                            std::uint32_t v;
-                            if (p.format == Gray16) { std::uint16_t s; std::memcpy(&s, in + 2 * x, 2); v = s; }
-                            else { v = in[x * channels + c]; }
-                            sums[static_cast<std::size_t>(ox) * channels + c] += v;
-                        }
-                    }
-                }
-            }
-            std::uint32_t count = static_cast<std::uint32_t>(factor * factor);
+            const std::uint8_t* in = detail::row(p, oy * factor + middle);
+            if (p.format == YUYV) { detail::rgbRow(p, oy * factor + middle, rgb.data()); in = rgb.data(); }
+            std::uint8_t* out = image.data.data() + static_cast<std::size_t>(oy) * image.width * size;
             for (int ox = 0; ox < image.width; ++ox) {
-                for (int c = 0; c < channels; ++c) {
-                    std::uint32_t v = (sums[static_cast<std::size_t>(ox) * channels + c] + count / 2) / count;
-                    std::size_t at = static_cast<std::size_t>(oy) * image.width + ox;
-                    if (image.format == Gray16) { std::uint16_t s = static_cast<std::uint16_t>(v); std::memcpy(image.data.data() + 2 * at, &s, 2); }
-                    else { image.data[at * channels + c] = static_cast<std::uint8_t>(v); }
-                }
+                std::memcpy(out + static_cast<std::size_t>(ox) * size, in + static_cast<std::size_t>(ox * factor + middle) * size, size);
             }
         }
         return image;

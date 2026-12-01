@@ -896,7 +896,7 @@ Pixels to JPEG or PNG.
 | a picture | — | `.image(Teleplot::Jpeg, bytes, size)  or  .image(picture)` | `.image(Teleplot.Jpeg, data)  or  .image(picture)` |  | JPEG, PNG or RAW bytes, cut in parts by the client. |
 | encode pixels | — | `TeleplotImage::encode(pixels[, TeleplotImage::Jpeg{80}])`<br>Arduino: — | `TeleplotImage.encode(pixels, TeleplotImage.Jpeg(80))` | JPEG 80 | Pixels to a JPEG or PNG (or RAW for depth): Pixels{data, width, height, format, stride}; formats Gray8, Gray16, Float32, RGB8, BGR8, RGBA8, BGRA8, YUYV. Values: Png{} keeps the pixels exactly (16-bit gray for depth). |
 | send pixels | — | `TeleplotImage::send(tp.telemetry("camera"), pixels)`<br>Arduino: — | `TeleplotImage.send(tp.telemetry("camera"), pixels)` |  | Encoded on a thread of the client then sent: the picture being encoded always finishes, only the latest one waits. |
-| picture tools | — | `TeleplotImage::load(path), TeleplotImage::typeOf(bytes, size), TeleplotImage::shrink(pixels, factor), TeleplotImage::copy(pixels), TeleplotImage::stats(tp)`<br>Arduino: — | `TeleplotImage.load(path), TeleplotImage.typeOf(data), TeleplotImage.shrink(pixels, factor), TeleplotImage.stats(tp)` |  | A file as it is, its type, smaller by a whole factor, a copy, the counts of the encoder. |
+| picture tools | — | `TeleplotImage::load(path), TeleplotImage::typeOf(bytes, size), TeleplotImage::shrink(pixels, factor), TeleplotImage::copy(pixels), TeleplotImage::stats(tp)`<br>Arduino: — | `TeleplotImage.load(path), TeleplotImage.typeOf(data), TeleplotImage.shrink(pixels, factor), TeleplotImage.stats(tp)` |  | A file as it is, its type, smaller by a whole factor (one pixel of each square, never an average), a copy, the counts of the encoder. |
 
 ### Threads and statistics
 

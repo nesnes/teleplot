@@ -2410,25 +2410,25 @@ class TeleplotImage:
 
     @staticmethod
     def shrink(p, factor):
-        """Smaller by a whole factor: each pixel the average of factor x factor pixels (needs NumPy); YUYV gives RGB8; not Float32"""
+        """Smaller by a whole factor: each pixel is the one in the middle of its factor x factor square, never an average (needs NumPy);
+        YUYV gives RGB8"""
         if _np is None:
             raise TeleplotError("shrink() needs NumPy")
         factor = int(factor)
-        if TeleplotImage._check(p) or factor < 1 or p.format == TeleplotImage.Float32:
+        if TeleplotImage._check(p) or factor < 1:
             return TeleplotImage.Image(b"", 0, 0, p.format if p else 0)
         packed = TeleplotImage._rows(p)
         fmt = TeleplotImage.RGB8 if p.format == TeleplotImage.YUYV else p.format
         if p.format == TeleplotImage.YUYV:
             packed = TeleplotImage._rgb(p, packed)
-        channels = 1 if fmt in (TeleplotImage.Gray8, TeleplotImage.Gray16) else 4 if fmt in (TeleplotImage.RGBA8, TeleplotImage.BGRA8) else 3
-        dtype = _np.uint16 if fmt == TeleplotImage.Gray16 else _np.uint8
+        channels = 1 if fmt in (TeleplotImage.Gray8, TeleplotImage.Gray16, TeleplotImage.Float32) else 4 if fmt in (TeleplotImage.RGBA8, TeleplotImage.BGRA8) else 3
+        dtype = _np.uint16 if fmt == TeleplotImage.Gray16 else _np.float32 if fmt == TeleplotImage.Float32 else _np.uint8
         w, h = p.width // factor, p.height // factor
         if w == 0 or h == 0:
             return TeleplotImage.Image(b"", 0, 0, fmt)
-        a = _np.frombuffer(packed, dtype).reshape(p.height, p.width, channels)[:h * factor, :w * factor].astype(_np.uint64)
-        s = a.reshape(h, factor, w, factor, channels).sum((1, 3))
-        count = factor * factor
-        out = ((s + count // 2) // count).astype(dtype)
+        middle = factor // 2
+        a = _np.frombuffer(packed, dtype).reshape(p.height, p.width, channels)
+        out = _np.ascontiguousarray(a[middle:h * factor:factor, middle:w * factor:factor])
         return TeleplotImage.Image(out.reshape(h, w * channels if channels > 1 else w).tobytes(), w, h, fmt)
 
     # ---------------------------------------------------------------- on a thread
