@@ -1759,7 +1759,7 @@ class Teleplot:
             if fo.f is not None:  # (given to the system at each pass; synced when the file closes)
                 try:
                     fo.f.flush()
-                    fo.flushed = fo.written
+                    fo.flushed, fo.ends = fo.written, []
                 except OSError:
                     self._close_file(fo, True)
             if final:
@@ -1878,7 +1878,7 @@ class Teleplot:
                 fcntl.flock(fo.f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # (another process does not delete it while it is written)
             except OSError:
                 self._file_stats["fileErrors"] += 1
-        fo.opened_ms, fo.split_asked = now, False
+        fo.opened_ms, fo.split_asked, fo.ends = now, False, []
         if again:
             fo.written = fo.flushed = os.fstat(fo.f.fileno()).st_size
             return True
@@ -1903,6 +1903,7 @@ class Teleplot:
             self._close_file(fo, True)
             return
         fo.written += len(data)
+        fo.ends.append(fo.written)
         self._file_stats["fileBytes"] += len(data)
 
     def _close_file(self, fo, failed=False):  # failed: a write the system refused (disk full, a size limit...): the file is cut back to
@@ -1921,14 +1922,20 @@ class Teleplot:
         fo.f = None
         if failed:
             self._file_stats["fileErrors"] += 1
-            fo.failed_ms, fo.written = max(1, _steady_ms()), fo.flushed
+            whole = fo.flushed  # (the system may have taken more: the last whole packet it has)
             try:
-                if fo.flushed < len(_FILE_MAGIC) and not fo.plain:
+                size = os.path.getsize(fo.path)
+                whole = max([whole] + [end for end in fo.ends if end <= size])
+            except OSError:
+                pass
+            fo.failed_ms, fo.written, fo.flushed, fo.ends = max(1, _steady_ms()), whole, whole, []
+            try:
+                if whole < len(_FILE_MAGIC) and not fo.plain:
                     os.remove(fo.path)
                     return
-                if fo.flushed < len(_FILE_MAGIC) and not fo.text:
+                if whole < len(_FILE_MAGIC) and not fo.text:
                     fo.file_counter = 0  # (not even its start: written again from the start)
-                os.truncate(fo.path, fo.flushed)
+                os.truncate(fo.path, whole)
             except OSError:
                 pass
         if fo.plain:
@@ -2109,6 +2116,7 @@ class _FileOut:  # a file output: the queue (files lock), the sending side (send
         self.started, self.start_ms, self.sent_bytes, self.split_wanted = False, 0, 0, False
         self.f, self.path, self.stem, self.reasons = None, "", "", ""
         self.written, self.flushed, self.counter, self.file_counter = 0, 0, 0, 0  # (flushed: what the system has, whole packets)
+        self.ends = []  # (where the packets written since then end: a write refused is cut at the last one there)
         self.opened_ms = self.failed_ms = self.scanned_ms = 0
         self.checked_ms = -10 ** 12  # (never: the steady clock may start near 0)
         self.scanned = self.split_asked = self.disk_full = False

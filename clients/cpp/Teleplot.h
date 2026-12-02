@@ -1205,6 +1205,7 @@ private:
         std::filesystem::path path;
         std::string stem, reasons;                 // its name: stem[_reasons].teleplot
         std::uint64_t written = 0, flushed = 0, counter = 0, fileCounter = 0; // (flushed: what the system has, whole packets)
+        std::vector<std::uint64_t> ends;           // where the packets written since then end (a write refused: cut at the last one there)
         std::int64_t openedMs = 0, failedMs = 0, scannedMs = 0, checkedMs = std::numeric_limits<std::int64_t>::min() / 2; // (never: a steady clock may start near 0)
         bool scanned = false, splitAsked = false, diskFull = false;
         std::vector<Known_> known;                 // its files (names of this output), oldest first
@@ -2326,7 +2327,7 @@ private:
                 if (fo->recording && (now >= fo->untilMs || final)) { closeFile_(*fo); fo->recording = false; fo->triggers.clear(); }
             }
             if (fo->f) { // (given to the system at each pass; synced when the file closes)
-                if (std::fflush(fo->f) == 0) { fo->flushed = fo->written; } else { closeFile_(*fo, true); }
+                if (std::fflush(fo->f) == 0) { fo->flushed = fo->written; fo->ends.clear(); } else { closeFile_(*fo, true); }
             }
             if (final) { closeFile_(*fo); }
             else if (!fo->plain) { retention_(*fo, now, false); }
@@ -2436,12 +2437,14 @@ private:
 #endif
         fo.openedMs = now;
         fo.splitAsked = false;
+        fo.ends.clear();
         if (again) { fo.written = fo.flushed = std::filesystem::file_size(fo.path, ec); return true; }
         fo.written = fo.flushed = 0;
         fo.fileCounter = fo.plain ? 1 : fo.fileCounter;
         if (std::fwrite(FILE_MAGIC_, 1, 8, fo.f) != 8) { closeFile_(fo, true); return false; }
         filesWritten_++;
         fo.written = 8;
+        fo.ends.push_back(8);
         fileBytes_ += 8;
         return true;
     }
@@ -2450,6 +2453,7 @@ private:
         std::uint8_t length[4] = { static_cast<std::uint8_t>(packet.size()), static_cast<std::uint8_t>(packet.size() >> 8), static_cast<std::uint8_t>(packet.size() >> 16), static_cast<std::uint8_t>(packet.size() >> 24) };
         if (std::fwrite(length, 1, 4, fo.f) != 4 || std::fwrite(packet.data(), 1, packet.size(), fo.f) != packet.size()) { fileDropped_ += packet.size(); closeFile_(fo, true); return; }
         fo.written += 4 + packet.size();
+        fo.ends.push_back(fo.written);
         fileBytes_ += 4 + packet.size();
     }
     // failed: a write the system refused (disk full, a size limit...): the file is cut back to what it had whole, so it is read without
@@ -2468,10 +2472,13 @@ private:
         if (failed) {
             fileErrors_++;
             fo.failedMs = std::max<std::int64_t>(1, steadyMs_());
-            fo.written = fo.flushed;
-            if (fo.flushed < 8 && fo.plain) { fo.fileCounter = 0; } // (not even its start: written again from the start)
-            if (fo.flushed < 8 && !fo.plain) { std::filesystem::remove(fo.path, ec); return; }
-            std::filesystem::resize_file(fo.path, fo.flushed, ec);
+            std::uint64_t size = std::filesystem::file_size(fo.path, ec), whole = fo.flushed; // (the system may have taken more)
+            for (std::uint64_t end : fo.ends) { if (!ec && end <= size) { whole = end; } }
+            fo.ends.clear();
+            fo.written = fo.flushed = whole;
+            if (whole < 8 && fo.plain) { fo.fileCounter = 0; } // (not even its start: written again from the start)
+            if (whole < 8 && !fo.plain) { std::filesystem::remove(fo.path, ec); return; }
+            std::filesystem::resize_file(fo.path, whole, ec);
         }
         if (fo.plain) { return; }
         if (fo.spec.trigger_) { // (the reasons that came while it was written: in its name now)
