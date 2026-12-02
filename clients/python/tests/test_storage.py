@@ -231,7 +231,7 @@ with Teleplot(name="robot", flushInterval=0, file=Teleplot.File(folder).date(Fal
     time.sleep(0.5)
     tp.poll()
 files = names(folder)
-check("trigger: long, it goes on in several files", len(files) >= 2)
+check("trigger: long, it goes on in several files (each about splitAt, not one per packet)", 2 <= len(files) <= 8)
 check("trigger: 3 reasons at most in a name, then how many more", files[:1] == ["robot_0001_a+b+c+2more.teleplot"])
 check("trigger: the callback once per file that holds its trigger", len(calls) == len(files))
 
@@ -255,6 +255,30 @@ print("     20 000 samples with a stalled disk: %.0f ms for the caller" % (secon
 check("stalled disk: nothing written by the caller's thread", nothing_yet)
 check("stalled disk: the queue stays within its bound, what is left out is counted", stats.fileDropped > 0)
 check("stalled disk: written once it comes back", len(names(folder)) == 2)
+
+# A write the system refuses (a limit on the size of files stands for a full disk): the file is cut back to whole packets (read without
+# problems), counted, tried again 10 s later
+if os.name == "posix":
+    import resource
+    import signal
+    folder = os.path.join(root, "failed")
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    before = resource.getrlimit(resource.RLIMIT_FSIZE)
+    with Teleplot(name="robot", flushInterval=0, file=[Teleplot.File(folder).date(False), os.path.join(folder, "plain.teleplot")]) as tp:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (20000, before[1]))
+        try:
+            for i in range(5000):
+                tp.update("x", i)
+                if i % 50 == 49:
+                    tp.flush()
+                    time.sleep(0.001)
+            time.sleep(0.1)
+            stats = tp.stats()
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, before)
+    check("a write refused: counted, what is left out too", stats.sendErrors > 0 and stats.fileDropped > 0)
+    check("a write refused: one file (the next one in 10 s), cut back within the limit",
+          names(folder) == ["plain.teleplot", "robot_0001.teleplot"] and all(os.path.getsize(os.path.join(folder, n)) <= 20000 for n in names(folder)))
 
 if failures:
     print("%d failure(s)" % failures)

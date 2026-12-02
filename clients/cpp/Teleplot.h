@@ -1204,7 +1204,7 @@ private:
         std::FILE* f = nullptr;
         std::filesystem::path path;
         std::string stem, reasons;                 // its name: stem[_reasons].teleplot
-        std::uint64_t written = 0, counter = 0, fileCounter = 0;
+        std::uint64_t written = 0, flushed = 0, counter = 0, fileCounter = 0; // (flushed: what the system has, whole packets)
         std::int64_t openedMs = 0, failedMs = 0, scannedMs = 0, checkedMs = std::numeric_limits<std::int64_t>::min() / 2; // (never: a steady clock may start near 0)
         bool scanned = false, splitAsked = false, diskFull = false;
         std::vector<Known_> known;                 // its files (names of this output), oldest first
@@ -2186,6 +2186,7 @@ private:
     }
 
     // ---- The sending side (send lock held): what a file starts with
+    static bool deletes_(File const& s) { return s.quota_ > 0 || s.maxAge_ > 0 || s.freeDisk_ > 0; } // (else its files are not listed)
     static std::int64_t checkpointEvery_(File const& s) { return std::max<std::int64_t>(1000, s.before_ / 4); }
     // At the start of a send: a file output that starts a file (in segments) or a checkpoint (a trigger) gets what is in force first
     void fileHeaders_() {
@@ -2194,10 +2195,14 @@ private:
         for (auto& fo : fileOuts_) {
             File const& s = fo->spec;
             if (fo->plain) { continue; }
-            bool due = !fo->started || fo->splitWanted.exchange(false);
+            bool due = !fo->started || fo->splitWanted.load();
             if (s.trigger_) { due = due || now - fo->startMs >= checkpointEvery_(s); }
             else { due = due || (s.splitEvery_ > 0 && now - fo->startMs >= s.splitEvery_) || (s.splitAt_ > 0 && fo->sentBytes >= s.splitAt_); }
             if (!due) { continue; }
+            { // (the files thread is behind: later, a file needs its start and the queue its bound)
+                std::lock_guard<std::mutex> l(filesMutex_);
+                if (fo->queuedBytes > options_.maxQueuedBytes_ / 2) { continue; }
+            }
             std::vector<std::shared_ptr<const std::vector<std::byte>>> packets;
             {
                 std::lock_guard<Lock_> g(lock_);
@@ -2207,6 +2212,7 @@ private:
             fo->started = true;
             fo->startMs = now;
             fo->sentBytes = 0;
+            fo->splitWanted = false;
             {
                 std::lock_guard<std::mutex> l(filesMutex_); // (never left out: a file needs its start)
                 fo->queue.push_back({ s.trigger_ ? FileItem_::CHECKPOINT : FileItem_::NEW_FILE, now, nullptr, {}, nullptr });
@@ -2313,13 +2319,15 @@ private:
         for (auto& fo : outs) {
             std::deque<FileItem_> items;
             { std::lock_guard<std::mutex> l(filesMutex_); items.swap(fo->queue); fo->queuedBytes = 0; }
-            if (fo->plain && !fo->f && fo->failedMs == 0) { openNext_(*fo, now); } // (created at the start, as before)
+            if (fo->plain && !fo->f) { openNext_(*fo, now); } // (created at the start, as before)
             for (auto& item : items) { handle_(*fo, item, now); }
             if (fo->spec.trigger_ && !fo->plain) {
                 evict_(*fo, now);
                 if (fo->recording && (now >= fo->untilMs || final)) { closeFile_(*fo); fo->recording = false; fo->triggers.clear(); }
             }
-            if (fo->f) { std::fflush(fo->f); } // (given to the system at each pass; synced when the file closes)
+            if (fo->f) { // (given to the system at each pass; synced when the file closes)
+                if (std::fflush(fo->f) == 0) { fo->flushed = fo->written; } else { closeFile_(*fo, true); }
+            }
             if (final) { closeFile_(*fo); }
             else if (!fo->plain) { retention_(*fo, now, false); }
         }
@@ -2327,33 +2335,42 @@ private:
     void handle_(FileOut_& fo, FileItem_& item, std::int64_t now) {
         File const& s = fo.spec;
         switch (item.kind) {
-            case FileItem_::NEW_FILE: closeFile_(fo); fo.reasons.clear(); openNext_(fo, now); break;
-            case FileItem_::CHECKPOINT: buffer_(fo, item); break;
+            case FileItem_::NEW_FILE:
+                closeFile_(fo);
+                fo.reasons.clear();
+                fo.splitAsked = false;
+                if (!fo.diskFull) { openNext_(fo, now); }
+                break;
+            case FileItem_::CHECKPOINT:
+                buffer_(fo, item);
+                if (fo.recording && fo.splitAsked) { // (a recording that goes on: a new file that starts here, with what is in force)
+                    closeFile_(fo);
+                    fo.triggers.erase(std::remove_if(fo.triggers.begin(), fo.triggers.end(), [&](Active_ const& a) { return a.untilMs <= now; }), fo.triggers.end());
+                    fo.recording = !fo.triggers.empty() && record_(fo, now, true);
+                }
+                break;
             case FileItem_::TRIGGER: triggered_(fo, item, now); break;
-            case FileItem_::PACKET:
-                if (s.trigger_ && !fo.plain) {
-                    buffer_(fo, item);
-                    if (!fo.recording) { break; }
-                    write_(fo, *item.packet);
-                    bool split = (s.splitAt_ > 0 && fo.written >= s.splitAt_) || (s.splitEvery_ > 0 && now - fo.openedMs >= s.splitEvery_) || (s.quota_ > 0 && fo.written > s.quota_);
-                    if (split) { // (it goes on in a new file, from the latest checkpoint: each file can be read alone)
-                        closeFile_(fo);
-                        fo.triggers.erase(std::remove_if(fo.triggers.begin(), fo.triggers.end(), [&](Active_ const& a) { return a.untilMs <= now; }), fo.triggers.end());
-                        fo.recording = !fo.triggers.empty() && record_(fo, now, true);
-                    }
+            case FileItem_::PACKET: {
+                bool recorded = s.trigger_ && !fo.plain;
+                if (recorded) { buffer_(fo, item); if (!fo.recording) { break; } }
+                if (!fo.f && !fo.plain && !recorded) { // (no file: a new one, that starts with what is in force, is asked; this is left out)
+                    fileDropped_ += item.packet->size();
+                    if (!fo.splitAsked && !fo.diskFull && (fo.failedMs == 0 || now - fo.failedMs >= 10000)) { fo.splitAsked = true; fo.splitWanted = true; }
                     break;
                 }
-                if (!fo.f) { openNext_(fo, now); }
                 write_(fo, *item.packet);
-                if (s.quota_ > 0 && fo.written > s.quota_ && !fo.splitAsked) { fo.splitAsked = true; fo.splitWanted = true; } // (alone over the quota: a split)
+                bool split = recorded ? (s.splitAt_ > 0 && fo.written >= s.splitAt_) || (s.splitEvery_ > 0 && now - fo.openedMs >= s.splitEvery_) || (s.quota_ > 0 && fo.written > s.quota_)
+                                      : s.quota_ > 0 && fo.written > s.quota_; // (a file alone over the quota)
+                if (split && fo.f && !fo.plain && !fo.splitAsked) { fo.splitAsked = true; fo.splitWanted = true; }
                 break;
+            }
         }
     }
     void triggered_(FileOut_& fo, FileItem_& item, std::int64_t now) {
         Active_ a{ item.reason, item.ms + fo.spec.after_, item.done };
-        if (fo.recording) { fo.triggers.push_back(a); fo.untilMs = std::max(fo.untilMs, a.untilMs); return; } // (again: the same file goes on)
+        if (fo.recording && fo.f) { fo.triggers.push_back(a); fo.untilMs = std::max(fo.untilMs, a.untilMs); return; } // (again: the same file goes on)
         fo.triggers = { a };
-        fo.untilMs = a.untilMs;
+        fo.untilMs = std::max(fo.recording ? fo.untilMs : 0, a.untilMs);
         fo.recording = record_(fo, now, false);
     }
     // A file for the triggers it holds, and what the memory has, from its first checkpoint (or its latest: a file that goes on)
@@ -2361,7 +2378,7 @@ private:
         fo.reasons = reasonsName_(fo.triggers);
         if (!openNext_(fo, now)) { fo.triggers.clear(); return false; }
         std::size_t from = latest && !fo.checkpoints.empty() ? static_cast<std::size_t>(fo.checkpoints.back() - fo.firstSeq) : 0;
-        for (std::size_t i = from; i < fo.buffer.size(); ++i) { if (fo.buffer[i].packet) { write_(fo, *fo.buffer[i].packet); } }
+        for (std::size_t i = from; i < fo.buffer.size() && fo.f; ++i) { if (fo.buffer[i].packet) { write_(fo, *fo.buffer[i].packet); } }
         return true;
     }
     void buffer_(FileOut_& fo, FileItem_& item) {
@@ -2395,7 +2412,8 @@ private:
         namespace fs = std::filesystem;
         if (fo.failedMs != 0 && now - fo.failedMs < 10000) { return false; } // (tried again every 10 s)
         std::error_code ec;
-        if (fo.plain) { fo.path = fo.spec.folder_; fo.f = openFile_(fo.path, "wb"); }
+        bool again = fo.plain && fo.fileCounter != 0; // (a plain file opened before, closed by a write that failed: it goes on)
+        if (fo.plain) { fo.path = fo.spec.folder_; fo.f = openFile_(fo.path, again ? "ab" : "wb"); }
         else {
             fs::create_directories(fo.spec.folder_, ec);
             if (!fo.scanned) { scan_(fo, now); }
@@ -2416,32 +2434,46 @@ private:
 #if !defined(_WIN32)
         if (flock(fileno(fo.f), LOCK_EX | LOCK_NB) != 0) { fileErrors_++; } // (another process does not delete it while it is written; Windows: an open file cannot be)
 #endif
-        fo.written = 0;
         fo.openedMs = now;
         fo.splitAsked = false;
-        if (std::fwrite(FILE_MAGIC_, 1, 8, fo.f) == 8) { fo.written = 8; fileBytes_ += 8; } else { fileErrors_++; }
+        if (again) { fo.written = fo.flushed = std::filesystem::file_size(fo.path, ec); return true; }
+        fo.written = fo.flushed = 0;
+        fo.fileCounter = fo.plain ? 1 : fo.fileCounter;
+        if (std::fwrite(FILE_MAGIC_, 1, 8, fo.f) != 8) { closeFile_(fo, true); return false; }
         filesWritten_++;
+        fo.written = 8;
+        fileBytes_ += 8;
         return true;
     }
     void write_(FileOut_& fo, std::vector<std::byte> const& packet) {
         if (!fo.f || fo.diskFull) { fileDropped_ += packet.size(); return; }
         std::uint8_t length[4] = { static_cast<std::uint8_t>(packet.size()), static_cast<std::uint8_t>(packet.size() >> 8), static_cast<std::uint8_t>(packet.size() >> 16), static_cast<std::uint8_t>(packet.size() >> 24) };
-        if (std::fwrite(length, 1, 4, fo.f) != 4 || std::fwrite(packet.data(), 1, packet.size(), fo.f) != packet.size()) { fileErrors_++; return; }
+        if (std::fwrite(length, 1, 4, fo.f) != 4 || std::fwrite(packet.data(), 1, packet.size(), fo.f) != packet.size()) { fileDropped_ += packet.size(); closeFile_(fo, true); return; }
         fo.written += 4 + packet.size();
         fileBytes_ += 4 + packet.size();
     }
-    void closeFile_(FileOut_& fo) {
+    // failed: a write the system refused (disk full, a size limit...): the file is cut back to what it had whole, so it is read without
+    // problems (nothing at all: deleted), and the next one is tried in 10 s
+    void closeFile_(FileOut_& fo, bool failed = false) {
         if (!fo.f) { return; }
-        std::fflush(fo.f);
+        failed = std::fflush(fo.f) != 0 || failed;
 #ifdef _WIN32
-        if (_commit(_fileno(fo.f)) != 0) { fileErrors_++; }
+        if (!failed && _commit(_fileno(fo.f)) != 0) { fileErrors_++; }
 #else
-        if (fsync(fileno(fo.f)) != 0) { fileErrors_++; }
+        if (!failed && fsync(fileno(fo.f)) != 0) { fileErrors_++; }
 #endif
         std::fclose(fo.f);
         fo.f = nullptr;
-        if (fo.plain) { return; }
         std::error_code ec;
+        if (failed) {
+            fileErrors_++;
+            fo.failedMs = std::max<std::int64_t>(1, steadyMs_());
+            fo.written = fo.flushed;
+            if (fo.flushed < 8 && fo.plain) { fo.fileCounter = 0; } // (not even its start: written again from the start)
+            if (fo.flushed < 8 && !fo.plain) { std::filesystem::remove(fo.path, ec); return; }
+            std::filesystem::resize_file(fo.path, fo.flushed, ec);
+        }
+        if (fo.plain) { return; }
         if (fo.spec.trigger_) { // (the reasons that came while it was written: in its name now)
             std::string reasons = reasonsName_(fo.triggers);
             if (reasons != fo.reasons) {
@@ -2450,7 +2482,7 @@ private:
                 if (!ec) { fo.path = renamed; fo.reasons = reasons; }
             }
         }
-        fo.known.push_back({ fo.path, fo.fileCounter, fo.written, std::filesystem::last_write_time(fo.path, ec) });
+        if (deletes_(fo.spec)) { fo.known.push_back({ fo.path, fo.fileCounter, fo.written, std::filesystem::last_write_time(fo.path, ec) }); }
         if (!fo.triggers.empty()) {
             std::lock_guard<std::mutex> l(doneMutex_);
             for (auto const& a : fo.triggers) { if (a.done) { done_.push_back({ a.done, fo.path.string() }); } }
@@ -2471,7 +2503,7 @@ private:
             bool mine = false;
             if (!parseName_(it->path().filename().string(), fo, counter, mine)) { continue; }
             fo.counter = std::max(fo.counter, counter);
-            if (!mine || (fo.f && it->path() == fo.path) || !isTeleplotFile_(it->path())) { continue; }
+            if (!mine || !deletes_(fo.spec) || (fo.f && it->path() == fo.path) || !isTeleplotFile_(it->path())) { continue; }
             fo.known.push_back({ it->path(), counter, static_cast<std::uint64_t>(it->file_size(e2)), it->last_write_time(e2) });
         }
         std::sort(fo.known.begin(), fo.known.end(), [](Known_ const& a, Known_ const& b) { return a.counter < b.counter; });
@@ -2498,7 +2530,7 @@ private:
     // Deletion (off without quota, maxAge, freeDisk): the oldest files of this output first, never the one written, never others
     void retention_(FileOut_& fo, std::int64_t now, bool force) {
         File const& s = fo.spec;
-        if (s.quota_ == 0 && s.maxAge_ == 0 && s.freeDisk_ == 0) { return; }
+        if (!deletes_(s)) { return; }
         if (!force && now - fo.checkedMs < (fo.diskFull ? 1000 : 10000)) { return; }
         fo.checkedMs = now;
         if (!fo.scanned || now - fo.scannedMs >= 60000) { scan_(fo, now); } // (what other processes did)
@@ -2534,7 +2566,7 @@ private:
                 threadWake_.wait_for(l, std::max(options_.flushInterval_, std::chrono::milliseconds(1)));
                 if (threadStop_) { break; }
                 l.unlock();
-                flush();
+                flush_(false); // (not the callbacks of triggers: they run where the program polls)
                 l.lock();
             }
         });

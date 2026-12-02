@@ -1508,7 +1508,7 @@ class Teleplot:
                         break
                     self._thread_lock.release()
                     try:
-                        self.flush()
+                        self._flush(False)  # (not the callbacks of triggers: they run where the program polls)
                     finally:
                         self._thread_lock.acquire()
 
@@ -1621,6 +1621,9 @@ class Teleplot:
                 due = due or (s._split_every > 0 and now - fo.start_ms >= s._split_every) or (s._split_at > 0 and fo.sent_bytes >= s._split_at)
             if not due:
                 continue
+            with self._files_lock:
+                if fo.queued_bytes > self._options["maxQueuedBytes"] // 2:  # (the files thread is behind: later, a file needs its start)
+                    continue
             with self._lock:
                 if fo.started and not s._trigger and self._queued == 0:  # (a new file when there is something to write in it)
                     continue
@@ -1744,7 +1747,7 @@ class Teleplot:
         for fo in outs:
             with self._files_lock:
                 items, fo.queue, fo.queued_bytes = fo.queue, collections.deque(), 0
-            if fo.plain and fo.f is None and not fo.failed_ms:
+            if fo.plain and fo.f is None:
                 self._open_next(fo, now)  # (created at the start, as before)
             for item in items:
                 self._handle(fo, item, now)
@@ -1753,8 +1756,12 @@ class Teleplot:
                 if fo.recording and (now >= fo.until_ms or final):
                     self._close_file(fo)
                     fo.recording, fo.triggers = False, []
-            if fo.f is not None:
-                fo.f.flush()  # (given to the system at each pass; synced when the file closes)
+            if fo.f is not None:  # (given to the system at each pass; synced when the file closes)
+                try:
+                    fo.f.flush()
+                    fo.flushed = fo.written
+                except OSError:
+                    self._close_file(fo, True)
             if final:
                 self._close_file(fo)
             elif not fo.plain:
@@ -1764,31 +1771,40 @@ class Teleplot:
         s = fo.spec
         if item.kind == _FileItem.NEW_FILE:
             self._close_file(fo)
-            fo.reasons = ""
-            self._open_next(fo, now)
+            fo.reasons, fo.split_asked = "", False
+            if not fo.disk_full:
+                self._open_next(fo, now)
         elif item.kind == _FileItem.CHECKPOINT:
             self._buffer(fo, item)
+            if fo.recording and fo.split_asked:  # (a recording that goes on: a new file that starts here, with what is in force)
+                self._close_file(fo)
+                fo.triggers = [t for t in fo.triggers if t[1] > now]
+                fo.recording = bool(fo.triggers) and self._record(fo, now, True)
         elif item.kind == _FileItem.TRIGGER:
             trigger = [item.reason, item.ms + s._after, item.done]
-            if fo.recording:  # (again: the same file goes on)
+            if fo.recording and fo.f is not None:  # (again: the same file goes on)
                 fo.triggers.append(trigger)
                 fo.until_ms = max(fo.until_ms, trigger[1])
             else:
-                fo.triggers, fo.until_ms = [trigger], trigger[1]
+                fo.triggers, fo.until_ms = [trigger], max(fo.until_ms if fo.recording else 0, trigger[1])
                 fo.recording = self._record(fo, now, False)
-        elif s._trigger and not fo.plain:
-            self._buffer(fo, item)
-            if fo.recording:
-                self._write(fo, item.packet)
-                if (s._split_at and fo.written >= s._split_at) or (s._split_every and now - fo.opened_ms >= s._split_every) or (s._quota and fo.written > s._quota):
-                    self._close_file(fo)  # (it goes on in a new file, from the latest checkpoint: each file can be read alone)
-                    fo.triggers = [t for t in fo.triggers if t[1] > now]
-                    fo.recording = bool(fo.triggers) and self._record(fo, now, True)
         else:
-            if fo.f is None:
-                self._open_next(fo, now)
+            recorded = s._trigger and not fo.plain
+            if recorded:
+                self._buffer(fo, item)
+                if not fo.recording:
+                    return
+            if fo.f is None and not fo.plain and not recorded:  # (no file: a new one, that starts with what is in force, is asked; this is left out)
+                self._file_stats["fileDropped"] += len(item.packet)
+                if not fo.split_asked and not fo.disk_full and (not fo.failed_ms or now - fo.failed_ms >= 10000):
+                    fo.split_asked = fo.split_wanted = True
+                return
             self._write(fo, item.packet)
-            if s._quota and fo.written > s._quota and not fo.split_asked:  # (alone over the quota: a split)
+            if recorded:
+                split = (s._split_at and fo.written >= s._split_at) or (s._split_every and now - fo.opened_ms >= s._split_every) or (s._quota and fo.written > s._quota)
+            else:
+                split = s._quota and fo.written > s._quota  # (a file alone over the quota)
+            if split and fo.f is not None and not fo.plain and not fo.split_asked:
                 fo.split_asked = fo.split_wanted = True
 
     def _record(self, fo, now, latest):  # a file for the triggers it holds, and what the memory has, from its first checkpoint (or latest)
@@ -1798,7 +1814,7 @@ class Teleplot:
             return False
         start = fo.checkpoints[-1] - fo.first_seq if latest and fo.checkpoints else 0
         for i in range(start, len(fo.buffer)):
-            if fo.buffer[i].packet:
+            if fo.buffer[i].packet and fo.f is not None:
                 self._write(fo, fo.buffer[i].packet)
         return True
 
@@ -1830,10 +1846,11 @@ class Teleplot:
     def _open_next(self, fo, now):  # a counter one more than any of its prefix, created exclusively (another process may write there too)
         if fo.failed_ms and now - fo.failed_ms < 10000:  # (tried again every 10 s)
             return False
+        again = fo.plain and fo.file_counter != 0  # (a plain file opened before, closed by a write that failed: it goes on)
         try:
             if fo.plain:
                 fo.path = fo.spec._folder
-                fo.f = open(fo.path, "wb")
+                fo.f = open(fo.path, "ab" if again else "wb")
             else:
                 os.makedirs(fo.spec._folder, exist_ok=True)
                 if not fo.scanned:
@@ -1861,9 +1878,16 @@ class Teleplot:
                 fcntl.flock(fo.f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # (another process does not delete it while it is written)
             except OSError:
                 self._file_stats["fileErrors"] += 1
-        fo.written, fo.opened_ms, fo.split_asked = 0, now, False
+        fo.opened_ms, fo.split_asked = now, False
+        if again:
+            fo.written = fo.flushed = os.fstat(fo.f.fileno()).st_size
+            return True
+        fo.written = fo.flushed = 0
+        fo.file_counter = 1 if fo.plain else fo.file_counter
         if not fo.text:
             self._write(fo, None)
+            if fo.f is None:
+                return False
         self._file_stats["filesWritten"] += 1
         return True
 
@@ -1875,21 +1899,38 @@ class Teleplot:
         try:
             fo.f.write(data)
         except OSError:
-            self._file_stats["fileErrors"] += 1
+            self._file_stats["fileDropped"] += len(packet or b"")
+            self._close_file(fo, True)
             return
         fo.written += len(data)
         self._file_stats["fileBytes"] += len(data)
 
-    def _close_file(self, fo):
-        if fo.f is None:
+    def _close_file(self, fo, failed=False):  # failed: a write the system refused (disk full, a size limit...): the file is cut back to
+        if fo.f is None:                       # what it had whole, so it is read without problems (nothing: deleted), the next in 10 s
             return
         try:
             fo.f.flush()
-            os.fsync(fo.f.fileno())
+            if not failed:
+                os.fsync(fo.f.fileno())
+        except OSError:
+            failed = True
+        try:
             fo.f.close()
         except OSError:
-            self._file_stats["fileErrors"] += 1
+            failed = True  # (what the buffer still had could not be written either)
         fo.f = None
+        if failed:
+            self._file_stats["fileErrors"] += 1
+            fo.failed_ms, fo.written = max(1, _steady_ms()), fo.flushed
+            try:
+                if fo.flushed < len(_FILE_MAGIC) and not fo.plain:
+                    os.remove(fo.path)
+                    return
+                if fo.flushed < len(_FILE_MAGIC) and not fo.text:
+                    fo.file_counter = 0  # (not even its start: written again from the start)
+                os.truncate(fo.path, fo.flushed)
+            except OSError:
+                pass
         if fo.plain:
             return
         if fo.spec._trigger:  # (the reasons that came while it was written: in its name now)
@@ -1901,10 +1942,11 @@ class Teleplot:
                     fo.path, fo.reasons = renamed, reasons
                 except OSError:
                     pass
-        try:
-            fo.known.append([fo.path, fo.file_counter, fo.written, os.stat(fo.path).st_mtime])
-        except OSError:
-            pass
+        if _deletes(fo.spec):
+            try:
+                fo.known.append([fo.path, fo.file_counter, fo.written, os.stat(fo.path).st_mtime])
+            except OSError:
+                pass
         with self._files_lock:
             self._done.extend((t[2], fo.path) for t in fo.triggers if t[2] is not None)
         self._retention(fo, _steady_ms(), True)
@@ -1922,7 +1964,7 @@ class Teleplot:
                 continue
             counter, mine = parsed
             fo.counter = max(fo.counter, counter)
-            if not mine or (fo.f is not None and path == fo.path):
+            if not mine or not _deletes(fo.spec) or (fo.f is not None and path == fo.path):
                 continue
             try:
                 with open(path, "rb") as f:
@@ -1959,7 +2001,7 @@ class Teleplot:
 
     def _retention(self, fo, now, force):  # (off without quota, maxAge, freeDisk) the oldest of this output first, never the one written
         s = fo.spec
-        if not (s._quota or s._max_age or s._free_disk):
+        if not _deletes(s):
             return
         if not force and now - fo.checked_ms < (1000 if fo.disk_full else 10000):
             return
@@ -2048,6 +2090,10 @@ class _Route:  # what the outputs that choose (take / skip) get of each packet b
         self.decisions, self.last_ns, self.out = {}, {}, None
 
 
+def _deletes(spec):  # (an output that deletes: else its files are not listed)
+    return bool(spec._quota or spec._max_age or spec._free_disk)
+
+
 class _FileItem:
     PACKET, NEW_FILE, CHECKPOINT, TRIGGER = range(4)
     __slots__ = ("kind", "ms", "packet", "reason", "done")
@@ -2062,7 +2108,7 @@ class _FileOut:  # a file output: the queue (files lock), the sending side (send
         self.queue, self.queued_bytes = collections.deque(), 0
         self.started, self.start_ms, self.sent_bytes, self.split_wanted = False, 0, 0, False
         self.f, self.path, self.stem, self.reasons = None, "", "", ""
-        self.written, self.counter, self.file_counter = 0, 0, 0
+        self.written, self.flushed, self.counter, self.file_counter = 0, 0, 0, 0  # (flushed: what the system has, whole packets)
         self.opened_ms = self.failed_ms = self.scanned_ms = 0
         self.checked_ms = -10 ** 12  # (never: the steady clock may start near 0)
         self.scanned = self.split_asked = self.disk_full = False

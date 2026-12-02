@@ -112,6 +112,24 @@ test('a long trigger goes on in files that can each be read alone', { skip: !exi
     assert.deepEqual(values(U, 'teleplot.trigger', U.protocol.SECTION_TYPE_TELEM_DATA_TEXT), ['a', 'b', 'c', 'd', 'e']);
 });
 
+test('a long trigger: its files together give every sample once (each new file starts with what is in force, not a replay)', { skip: !exists && 'run ./test.sh' }, () => {
+    const U = load(...list('long').map((f) => 'long/' + f));
+    const t = times(U, 'x', U.protocol.SECTION_TYPE_TELEM_DATA_NUMBER);
+    const v = values(U, 'x', U.protocol.SECTION_TYPE_TELEM_DATA_NUMBER);
+    assert.ok(t.length > 100);
+    for (let i = 1; i < t.length; i++) assert.ok(t[i] > t[i - 1], 'no sample twice');
+    for (let i = 2; i < v.length; i++) assert.equal(v[i], v[i - 1] + 1);
+});
+
+test('a write the system refused: the file is cut back to whole packets', { skip: !fs.existsSync(path.join(OUT, 'failed')) && 'POSIX only' }, () => {
+    for (const file of ['robot_0001.teleplot', 'plain.teleplot']) {
+        const U = load('failed/' + file);
+        const v = values(U, 'x', U.protocol.SECTION_TYPE_TELEM_DATA_NUMBER);
+        assert.ok(v.length > 100, file);
+        v.forEach((value, i) => assert.equal(value, i, file));
+    }
+});
+
 test('a stalled disk: what was written is read without problems', { skip: !exists && 'run ./test.sh' }, () => {
     for (const file of list('stall')) load('stall/' + file);
 });

@@ -7,6 +7,10 @@
 #include <iostream>
 #include <regex>
 #include <thread>
+#if !defined(_WIN32)
+#include <csignal>
+#include <sys/resource.h>
+#endif
 
 #define CHECK(what, cond) do { if (!(cond)) { std::cerr << "FAIL " << what << " (" #cond ")" << std::endl; std::exit(1); } std::cout << "ok   " << what << std::endl; } while (0)
 
@@ -247,7 +251,7 @@ int main(int argc, char** argv) {
             tp.poll();
         }
         auto files = names(dir);
-        CHECK("trigger: long, it goes on in several files", files.size() >= 2);
+        CHECK("trigger: long, it goes on in several files (each about splitAt, not one per packet)", files.size() >= 2 && files.size() <= 8);
         CHECK("trigger: 3 reasons at most in a name, then how many more", files[0] == "robot_0001_a+b+c+2more.teleplot");
         CHECK("trigger: the callback once per file that holds its trigger", calls == static_cast<int>(files.size()));
     }
@@ -298,6 +302,29 @@ int main(int argc, char** argv) {
         CHECK("stalled disk: nothing written by the caller's thread", nothingYet);
         CHECK("stalled disk: the queue stays within its bound, what is left out is counted", stats.fileDropped > 0);
         CHECK("stalled disk: written once it comes back", names(dir).size() == 2);
+    }
+#endif
+#if !defined(_WIN32)
+    // A write the system refuses (a limit on the size of files stands for a full disk): the file is cut back to whole packets (read
+    // without problems), counted, tried again 10 s later
+    {
+        fs::path dir = root / "failed";
+        std::signal(SIGXFSZ, SIG_IGN);
+        rlimit before{}, limit{};
+        getrlimit(RLIMIT_FSIZE, &before);
+        limit = before;
+        limit.rlim_cur = 20000;
+        Teleplot::Stats stats;
+        {
+            Teleplot tp(Teleplot::Options().name("robot").flushInterval(0ms).file(Teleplot::File(dir.string()).date(false)).file((dir / "plain.teleplot").string()));
+            setrlimit(RLIMIT_FSIZE, &limit);
+            for (int i = 0; i < 5000; ++i) { tp.update("x", i); if (i % 50 == 49) { tp.flush(); sleepMs(1); } }
+            sleepMs(100);
+            stats = tp.stats();
+        }
+        setrlimit(RLIMIT_FSIZE, &before);
+        CHECK("a write refused: counted, what is left out too", stats.sendErrors > 0 && stats.fileDropped > 0);
+        CHECK("a write refused: one file (the next one in 10 s), cut back within the limit", names(dir) == (std::vector<std::string>{ "plain.teleplot", "robot_0001.teleplot" }) && fs::file_size(dir / "robot_0001.teleplot") <= 20000 && fs::file_size(dir / "plain.teleplot") <= 20000);
     }
 #endif
     std::cout << "storage ok" << std::endl;

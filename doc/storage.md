@@ -56,7 +56,10 @@ breaks one of these rules is wrong even if its files are right.
   `maxMemory` of a trigger.
 - **`tp.trigger()` costs a flag**: it records the reason and the time, and returns. The file is created by the files thread.
 - **Callbacks run where the program chooses**: in `poll()` (or `flush()`), like the handlers of actions, never on the files thread
-  (a slow upload there would hold the files back) and never while the lock is held.
+  (a slow upload there would hold the files back), never on the sending thread of `sendFrom(Thread)`, and never while the lock is
+  held.
+- **The start of a file waits too**: when the files thread is behind (its queue more than half full), a new file or a checkpoint is
+  asked again at the next send instead of growing the queue.
 - **Encoded once, shared**: samples are encoded when given, as today. Packets are built once per set of outputs that take the same
   thing (outputs without `take` / `skip` share one packet, as today); the files thread and the trigger buffers hold those bytes
   without copying them again.
@@ -134,6 +137,11 @@ Every run starts a new file. Each file can be read alone; it starts with:
 The clients keep the latest sample of each stream for this (only when there is a `File(folder)` output). A size or time split waits
 for something to write: no file holds only what was in force.
 
+**A write the system refuses** (disk full, a limit on the size of files, a removed card): the file is closed and cut back to the
+packets that reached the system whole, so it is still read without problems (a file that holds not even its magic is deleted), the
+error is counted, what comes is left out (counted). A new file, that starts with what is in force, is tried 10 s later. A plain
+`file(path)` is opened again then and goes on at its end.
+
 ## Deletion
 
 Off by default: without these options, files pile up and nothing is ever deleted.
@@ -185,8 +193,10 @@ tp.trigger("arm_fault", [](const std::string& path) { ... }); // called once tha
 - **The reason** is also a sample: a log of the telemetry `teleplot.trigger`, at the time of the call, so the page shows why the
   file exists (in a log view, or as marks on a chart). It goes to the outputs that take it like any telemetry.
 - **Triggered again** while a file is still writing its `after`: the same file goes on and `after` starts again from the new call.
-- **Long**: `splitEvery` / `splitAt` apply: a file triggered again and again goes on in a new one, from the latest checkpoint (so
-  it can be read alone; what both hold the page keeps once), nothing lost between them.
+- **Long**: `splitEvery` / `splitAt` apply: a file triggered again and again goes on in a new one that starts with what is in force
+  (a checkpoint asked of the sending side, within a send), so it can be read alone, nothing is lost between them and the files read
+  together hold every sample once. (A replay of the memory from the latest checkpoint was tried first: it held samples twice, and
+  when it was larger than `splitAt` it made a file per packet.)
 - **Callback**: called when the file that holds the trigger is complete (closed), with its path, once per file (a trigger whose
   `after` goes on into a second file is called for both). Called in `poll()` (or `flush()`), like the handlers of actions, never
   while the lock of the client is held: it may call Teleplot; whatever it does takes the time of the thread that polls, so a long
