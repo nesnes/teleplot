@@ -246,12 +246,17 @@ int main(int argc, char** argv) {
             tp.flush();
             tp.trigger("a", [&](std::string const&) { calls++; });
             for (const char* r : { "b", "c", "d", "e" }) { tp.trigger(r); }
-            for (int i = 0; i < 300; ++i) { tp.update("x", i); tp.flush(); sleepMs(1); }
+            // (for a time, not a count: a sleep of 1 ms is about 15 ms on Windows, and the recording lasts 400 ms)
+            std::string note(400, 'n');
+            auto start = std::chrono::steady_clock::now();
+            for (int i = 0; std::chrono::steady_clock::now() - start < 250ms; ++i) { tp.update("x", i); tp.log("note", note); tp.flush(); sleepMs(1); }
             sleepMs(500);
             tp.poll();
         }
         auto files = names(dir);
-        CHECK("trigger: long, it goes on in several files (each about splitAt, not one per packet)", files.size() >= 2 && files.size() <= 8);
+        bool full = true; // (every file but the last reached splitAt before the next one started)
+        for (std::size_t i = 0; i + 1 < files.size(); ++i) { full = full && fs::file_size(dir / files[i]) >= 3000; }
+        CHECK("trigger: long, it goes on in several files (each about splitAt, not one per packet)", files.size() >= 2 && full);
         CHECK("trigger: 3 reasons at most in a name, then how many more", files[0] == "robot_0001_a+b+c+2more.teleplot");
         CHECK("trigger: the callback once per file that holds its trigger", calls == static_cast<int>(files.size()));
     }

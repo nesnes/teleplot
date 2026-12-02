@@ -224,14 +224,18 @@ with Teleplot(name="robot", flushInterval=0, file=Teleplot.File(folder).date(Fal
     tp.trigger("a", calls.append)
     for r in "bcde":
         tp.trigger(r)
-    for i in range(300):
+    note = "n" * 400
+    start, i = time.monotonic(), 0
+    while time.monotonic() - start < 0.25:  # (for a time, not a count: the recording lasts 400 ms)
         tp.update("x", i)
+        tp.log("note", note)
         tp.flush()
         time.sleep(0.001)
+        i += 1
     time.sleep(0.5)
     tp.poll()
 files = names(folder)
-check("trigger: long, it goes on in several files (each about splitAt, not one per packet)", 2 <= len(files) <= 8)
+check("trigger: long, it goes on in several files (each about splitAt, not one per packet)", len(files) >= 2 and all(os.path.getsize(os.path.join(folder, f)) >= 3000 for f in files[:-1]))
 check("trigger: 3 reasons at most in a name, then how many more", files[:1] == ["robot_0001_a+b+c+2more.teleplot"])
 check("trigger: the callback once per file that holds its trigger", len(calls) == len(files))
 

@@ -116,7 +116,7 @@ test('a long trigger: its files together give every sample once (each new file s
     const U = load(...list('long').map((f) => 'long/' + f));
     const t = times(U, 'x', U.protocol.SECTION_TYPE_TELEM_DATA_NUMBER);
     const v = values(U, 'x', U.protocol.SECTION_TYPE_TELEM_DATA_NUMBER);
-    assert.ok(t.length > 100);
+    assert.ok(t.length > 10);
     for (let i = 1; i < t.length; i++) assert.ok(t[i] > t[i - 1], 'no sample twice');
     for (let i = 2; i < v.length; i++) assert.equal(v[i], v[i - 1] + 1);
 });
