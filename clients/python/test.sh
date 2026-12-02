@@ -8,6 +8,7 @@ CXX="${CXX:-c++}"
 PYTHON="${PYTHON:-python3}"
 mkdir -p build/images build/examples build/cpp-images
 $PYTHON tests/test_teleplot.py
+$PYTHON tests/test_storage.py build/storage  # (files in segments, deletion, triggers, choices: doc/storage.md; tests/storage.test.js)
 # What it is compared with: the same scenario through the C++ client and the Arduino library, the pictures of the C++ image test
 $CXX -std=c++17 -pthread ../arduino/Teleplot/tests/parity_full.cpp -o build/parity_full
 $CXX -std=c++11 -I../arduino/Teleplot/tests/arduino ../arduino/Teleplot/tests/parity_micro.cpp -o build/parity_micro

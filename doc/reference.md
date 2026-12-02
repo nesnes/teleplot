@@ -912,6 +912,18 @@ How the client runs.
 | companions | — | `tp.extension<T>()`<br>Arduino: — | — |  | The state a companion header keeps in the client (TeleplotImage.h's thread). |
 | a level while it lives | — | `Teleplot::Stack(tp, "name", "level")` | `with Teleplot.Stack(tp, "name", "level"):` |  | A level pushed when the object is made, popped when it ends (other threads: name.thread). Clients only: the text protocol sends the paths (stack row). |
 
+### Storing
+
+Files on the robot, what goes where.
+
+| Value | Text | C++ / Arduino | Python | Default | What it does |
+|---|---|---|---|---|---|
+| files on the robot | — | `Teleplot::Options().file(Teleplot::File("logs").prefix("robot").date(true).splitEvery(10min).splitAt(Teleplot::MB(64)))`<br>Arduino: — | `Teleplot(file=Teleplot.File("logs").prefix("robot").date(True).splitEvery(Teleplot.minutes(10)).splitAt(Teleplot.MB(64)))` |  | Files in a folder, named prefix_date_counter.teleplot (the UTC date of their start; date(false): none), a new one every splitEvery or at splitAt, each readable alone: it starts with what is in force. A thread of their own writes them: the program never waits for the disk. Values: prefix: the client name by default; sizes Teleplot::kB, MB, GB (powers of 1000). file(path) alone: one file at that path, written for ever. |
+| deleting old files | — | `.quota(Teleplot::GB(2)).maxAge(24h * 7).freeDisk(Teleplot::GB(1))`<br>Arduino: — | `.quota(Teleplot.GB(2)).maxAge(Teleplot.days(7)).freeDisk(Teleplot.GB(1))` | off | The oldest files of this output go first: beyond the quota, older than maxAge, or to leave freeDisk on the disk (none left to delete: it stops writing until there is room). Never another file of the folder, nor the file being written. |
+| written on a trigger | — | `.onTrigger().before(1min).after(30s).maxMemory(Teleplot::MB(64))`<br>Arduino: — | `.onTrigger().before(Teleplot.minutes(1)).after(30).maxMemory(Teleplot.MB(64))` | 1 min before, 30 s after, 64 MB | A file written only when trigger() is called: what came before (kept in memory), then what comes until after. |
+| trigger | — | `tp.trigger("bumper", done)`<br>Arduino: — | `tp.trigger("bumper", done)` |  | Writes the files with onTrigger(). The reason is a log of teleplot.trigger and is in their names (bumper+arm-fault: at most 3, then +2more); done(path) gets each file once it is complete, in poll() or flush(). |
+| what an output takes | — | `Teleplot::Udp("10.0.0.2").take("camera", 500ms).take("*"); Teleplot::Output(fn).skip("debug")`<br>Arduino: — | `Teleplot.Udp("10.0.0.2").take("camera", Teleplot.ms(500)).take("*"); Teleplot.Output(fn).skip("debug")` | everything | By label, on any output (Udp, File, Output): the first take that matches gives an interval (fewer real samples of numbers, pictures, clouds; texts all), skip wins, * stands for any characters, Teleplot::NoLabel for no label. Settings and actions always reach the outputs that are not files. |
+
 ---
 
 [All documentation](README.md) · [Teleplot](../README.md)

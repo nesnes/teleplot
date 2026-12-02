@@ -896,8 +896,16 @@ TELEPLOT.files.createImport = function(options = {}) {
             headerDone = true;
         }
         let view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        let magic = TELEPLOT.protocol.FILE_MAGIC;
         reading(() => {
             while(at + 4 <= bytes.length) {
+                // Another file after this one: files one after the other are read as one (the segments a robot writes,
+                // doc/storage.md). Its header cannot be a length: "TPLT" as a number is more than any packet.
+                if(bytes[at] === magic[0] && bytes[at + 1] === magic[1] && bytes[at + 2] === magic[2] && bytes[at + 3] === magic[3]) {
+                    if(at + magic.length > bytes.length) break;
+                    at += magic.length;
+                    continue;
+                }
                 let length = view.getUint32(at, true);
                 if(at + 4 + length > bytes.length) break; // The packet goes on in the next piece
                 if(!TELEPLOT.parseDataBinary(bytes.subarray(at + 4, at + 4 + length), {noChecksum: true})) problems++;

@@ -8,6 +8,7 @@
  *   The Export section folds to its header while a file is being opened.
  * - Import: a file that is chosen (here, from the "Import…" of the dashboard list, or dropped anywhere on the page) is first read without being stored (a dry run of the library):
  *   the panel shows what it holds and what opening it changes, with the options that matter for its format. Then one button.
+ *   Binary files chosen or dropped together (a folder of segments a robot wrote, doc/storage.md) are one file, in the order of their names.
  * - Files the shapes link to (STL models, pictures of textures), a choice of the export when there are some: in one zip with the data
  *   file (the default: one file to share, "session-1407.zip"), in a zip beside it (a second file, saved by a button of its own: a
  *   browser lets a click save one file), or left out. TP.files.exportAssets. A zip that is opened goes through the same receipt as a
@@ -821,8 +822,14 @@ function initComponent_panel_export(vue) {
                 this.pick(files);
             },
             chooseFile() { chooseFiles(this.$refs.file, (files) => this.pick(files)); },
-            pick(files) {
-                this.queue.push(...Array.from(files || []).map((file) => Vue.markRaw(file))); // (a File behind a proxy cannot be read)
+            // Binary files picked or dropped together are one, in the order of their names: the segments a robot wrote (doc/storage.md),
+            // one receipt and one entry to take back (the library reads files one after the other as one). Others: each its own.
+            async pick(files) {
+                const list = Array.from(files || []).map((file) => Vue.markRaw(file)); // (a File behind a proxy cannot be read)
+                const binary = await Promise.all(list.map(async (file) => !/\.(zip|csv)$/i.test(file.name) && this.TP.files.isBinary(new Uint8Array(await file.slice(0, 8).arrayBuffer()))));
+                const set = list.filter((file, i) => binary[i]).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+                if (set.length > 1) this.queue.push(Vue.markRaw(new File(set, set[0].name + " … " + set[set.length - 1].name + " (" + set.length + " files)")));
+                this.queue.push(...list.filter((file, i) => !binary[i] || set.length == 1));
                 this.next();
             },
             next() {

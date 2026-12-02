@@ -3,7 +3,8 @@
 Two headers to copy into your project, no other file and no dependency:
 
 - `Teleplot.h`: telemetry and commands, binary protocol over UDP (127.0.0.1:47269 by default, the Teleplot server), C++17, Linux,
-  macOS and Windows. It packs what you give it and sends every 20 ms, from your thread or a thread of its own.
+  macOS and Windows. It packs what you give it and sends every 20 ms, from your thread or a thread of its own. On a robot nobody
+  watches, it also keeps files: in segments, deleted when old, written when something happens ([doc/storage.md](../../doc/storage.md)).
 - `TeleplotImage.h`: the pixels of a camera (OpenCV, ROS, a webcam, a depth sensor) to JPEG or PNG, in the call or on a thread of its
   own.
 
@@ -52,6 +53,8 @@ One file each: `c++ -std=c++17 -pthread examples/01_first_value.cpp -o first_val
 | `23_dashboard` | choosing where values go (a dashboard) |
 | `24_stats` | how the client is doing, in the page |
 | `25_graphs` | a state machine and a behavior tree: their structure, where they are, the results of a tick |
+| `26_moments` | moments: cycles to step through, replay and export |
+| `27_storage` | storing on the robot: files in segments, deleted when old, written when something happens |
 | `30_threads` | a sending thread, its priority, a loop that never waits, a lane per thread |
 | `31_long_action` | an action that answers later |
 | `32_image_tools` | encode PNG and JPEG, shrink, a part of a picture, save and load |
@@ -63,6 +66,7 @@ One file each: `c++ -std=c++17 -pthread examples/01_first_value.cpp -o first_val
 ```
 
 Needs a C++17 compiler and Node: the client alone ([`tests/test_client.cpp`](tests/test_client.cpp), [`tests/test_image.cpp`](tests/test_image.cpp)), and files written by the client
-read back by the library of the page ([`tests/scenarios.cpp`](tests/scenarios.cpp), `tests/*.test.js`), and every example run
+read back by the library of the page ([`tests/scenarios.cpp`](tests/scenarios.cpp), [`tests/test_storage.cpp`](tests/test_storage.cpp) with and without
+`TELEPLOT_SINGLE_THREAD`, `tests/*.test.js`), and every example run
 for a moment (stop a running Teleplot server first: its UDP port is taken by the test). `CMakeLists.txt` builds the same with CMake (MSVC in
 the CI).

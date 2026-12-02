@@ -191,6 +191,27 @@ test('a file can be read in pieces cut anywhere', () => {
     }
 });
 
+test('binary files one after the other are read as one (the segments a robot writes), even cut anywhere', () => {
+    const T = filled();
+    const telems = Object.values(T.datastore.telemetries);
+    const half = Math.floor(telems.length / 2);
+    const first = joinBytes(T.files.exportBinary({ telemetries: telems.slice(0, half).map((t) => t.id) }).parts);
+    const second = joinBytes(T.files.exportBinary({ telemetries: telems.slice(half).map((t) => t.id), dashboards: false }).parts);
+    const both = new Uint8Array(first.length + second.length);
+    both.set(first);
+    both.set(second, first.length);
+    const whole = loadTeleplot();
+    whole.files.importData(joinBytes(T.files.exportBinary().parts));
+    for (const size of [both.length, 7, 1000]) {
+        const U = loadTeleplot();
+        const job = U.files.createImport();
+        for (let at = 0; at < both.length; at += size) job.add(both.slice(at, at + size));
+        const result = job.finish();
+        assert.equal(result.problems, 0, 'pieces of ' + size);
+        assert.deepEqual(snapshot(U), snapshot(whole), 'pieces of ' + size);
+    }
+});
+
 test('importing: works while paused, dashboards of the file are new ones, problems are counted, the data window can follow', () => {
     const T = filled();
     const bytes = joinBytes(T.files.exportBinary().parts);

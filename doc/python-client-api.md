@@ -148,6 +148,17 @@ tp = Teleplot(udp=("192.168.1.10", 47269), file="run.teleplot", output=lambda pa
 lines = Teleplot(protocol=Teleplot.TEXT_PROTOCOL, output=sys.stdout.buffer.write)   # text lines (a pipe, a .teleplot.txt file)
 ```
 
+A robot nobody watches: files in segments with a deletion policy, files written when something happens, outputs that take labels
+([`storage.md`](storage.md)):
+
+```python
+tp = Teleplot(udp=Teleplot.Udp("127.0.0.1").take("camera", Teleplot.ms(500)).take("*"),
+              file=[Teleplot.File("logs").prefix("robot").splitEvery(Teleplot.minutes(10)).splitAt(Teleplot.MB(64))
+                        .quota(Teleplot.GB(2)).maxAge(Teleplot.days(7)).skip("camera"),
+                    Teleplot.File("logs/triggers").onTrigger().before(Teleplot.minutes(1)).after(30).quota(Teleplot.GB(5))])
+tp.trigger("bumper", lambda path: print("complete:", path))   # called in poll() / flush()
+```
+
 The text protocol says what the Arduino library says (the same lines), not: a data timeout (`timeout()` is ignored), the name of the
 client (the page shows the sender's address), float64 (`precise()` writes 17 digits), an `Rgb` color sample (written `#rrggbb`). What
 the page writes back is read by `poll()` in either protocol (a packet starts with 0x10, a line does not).
@@ -214,7 +225,8 @@ options `flushInterval`, `describeInterval`, `publishInterval`) is a `Teleplot.T
 | `at()` mid-chain | does not compile | raises `TeleplotError` |
 | Stack levels | `Teleplot::Stack level(...)` (the end of its block) | `with Teleplot.Stack(...)`, or as a decorator |
 | Thread priority, affinity | Linux, macOS, Windows | Linux only (refused and counted elsewhere) |
-| Protocols | binary | binary, or text (`protocol=Teleplot.TEXT_PROTOCOL`) |
+| Protocols | binary | binary, or text (`protocol=Teleplot.TEXT_PROTOCOL`: not with `File(folder)`, `take()`, `skip()`, see [`storage.md`](storage.md)) |
+| Durations of storage | `std::chrono` (`10min`, `24h * 7`) | seconds, or `Teleplot.ms()`, `minutes()`, `hours()`, `days()` |
 | Pictures | `TeleplotImage.h`, its own encoders | `TeleplotImage` of the same file: JPEG by Pillow or OpenCV, PNG by `zlib` |
 | End | the destructor sends what is queued | `tp.close()` or `with Teleplot(...) as tp:`; `Teleplot.instance()` is flushed when the program exits |
 | `TELEPLOT_DISABLE` | compiled out | `tp.disable()`, or the environment variable `TELEPLOT_DISABLE=1` |
@@ -234,7 +246,9 @@ options are the keyword arguments of the same names (`flushInterval=`, `sendFrom
 | | |
 | --- | --- |
 | `Teleplot(**options)`, `Teleplot.instance()` | a client; the default one |
-| `Teleplot.ns(x)`, `us(x)`, `ms(x)`, `now()`, `deg(degrees)` | times, angles |
+| `Teleplot.ns(x)`, `us(x)`, `ms(x)`, `minutes(x)`, `hours(x)`, `days(x)`, `now()`, `deg(degrees)` | times, angles |
+| `Teleplot.kB(x)`, `MB(x)`, `GB(x)` | sizes, powers of 1000 |
+| `Teleplot.Udp(host[, port])`, `Teleplot.File(folder)`, `Teleplot.Output(fn)`, `Teleplot.NoLabel` | outputs that take labels, files named by Teleplot ([`storage.md`](storage.md)): `take(labelPattern[, interval])`, `skip(labelPattern)`; `File`: `prefix`, `date`, `splitEvery`, `splitAt`, `quota`, `maxAge`, `freeDisk`, `onTrigger`, `before`, `after`, `maxMemory` |
 | `Teleplot.ok([text])`, `error(why)`, `running()` → `Result` | what a handler or `onChange` answers |
 | `Teleplot.Number2D`, `Number3D`, `Pose2D`, `Rgb`, `Time`, `Result`, `Call`, `Stats`, `Samples`, `Telemetry`, `Param`, `Action`, `Args` | types |
 | `Teleplot.Stack(tp, name, level)` | a level of a stack (`with`, or a decorator) |
@@ -246,8 +260,9 @@ options are the keyword arguments of the same names (`flushInterval=`, `sendFrom
 
 ### Options (keyword arguments of `Teleplot(...)` and `setOptions(...)`)
 
-`udp=(host, port)` (several: a list; none given: `("127.0.0.1", 47269)`), `file=path`, `output=fn(bytes)` (several: a list),
-`protocol=BINARY_PROTOCOL | TEXT_PROTOCOL`, `name=""` (empty: the name of the program), `clientId=0` (0: from the name),
+`udp=(host, port)` or `Teleplot.Udp(...)` (several: a list; none given: `("127.0.0.1", 47269)`), `file=path` (one file, written for ever) or
+`Teleplot.File(folder)` (several: a list), `output=fn(bytes)` or `Teleplot.Output(fn)` (several: a list); files are written by a thread
+of their own. Then `protocol=BINARY_PROTOCOL | TEXT_PROTOCOL`, `name=""` (empty: the name of the program), `clientId=0` (0: from the name),
 `flushInterval=Teleplot.ms(20)` (0: only on `flush()` / `poll()`), `sendFrom=Caller | Thread`, `describeInterval=Teleplot.ms(5000)`,
 `publishInterval=Teleplot.ms(200)`, `maxQueuedBytes=1 << 20`, `nonBlocking=False`, `threadPriority=BelowCaller`,
 `threadAffinity=ThreadAffinity.automatic()`.
@@ -256,7 +271,8 @@ options are the keyword arguments of the same names (`flushInterval=`, `sendFrom
 
 `telemetry(name)` → `Telemetry`, `update(name, value[, time])`, `log([name,] text[, time])`, `stack(name, path[, time])`,
 `dashboard(lines)`, `param(name, initial)` / `param(name, object, attribute)` → `Param`, `action(name[, handler])` → `Action`,
-`answer(call, result)`, `poll()`, `flush()`, `handlePacket(bytes)` / `handleLine(text)`, `stats()` → `Stats`, `sendStats(every)`,
+`answer(call, result)`, `poll()`, `flush()`, `trigger(reason[, done])` (the files with `onTrigger()`; `done(path)` runs in `poll()` /
+`flush()`), `handlePacket(bytes)` / `handleLine(text)`, `stats()` → `Stats`, `sendStats(every)`,
 `statsInterval()`, `enable()`, `disable()`, `clock(fn)`, `currentTime()`, `threadPriority([p])`, `threadAffinity([a])`,
 `setOptions(**options)`, `options()`, `close()` (and `with Teleplot(...) as tp:`).
 
@@ -314,8 +330,10 @@ C++ client.
   same telemetries as from the C++ client (binary) and the Arduino library (text) (`parity.test.js`).
 - [`tests/test_image.py`](../clients/python/tests/test_image.py): PNGs of the input pixels of the C++ image test, compared pixel by pixel with what the C++ test
   expects (BGR, YUYV included), a `Raw` picture byte for byte, `send()` on its thread (`image.test.js`).
+- [`tests/test_storage.py`](../clients/python/tests/test_storage.py): the scenarios of the C++ storage test (segments, deletion, two writers in one
+  folder, what each output takes, triggers, a stalled disk); the page reads its files with the same checks as C++ (`storage.test.js`).
 - Every example, run for about a second ([`tests/run_example.py`](../clients/python/tests/run_example.py)), what it sends read back (`examples.test.js`). They are the
-  examples of every language (01 to 24, the same numbers and names: [clients/README.md](../clients/README.md#examples)), then its own from
+  examples of every language (01 to 27, the same numbers and names: [clients/README.md](../clients/README.md#examples)), then its own from
   30 (threads, an action that answers later, the text protocol, NumPy pixels: skipped when NumPy is missing).
 - CI: Python 3.9 with nothing else, the latest with NumPy and Pillow.
 

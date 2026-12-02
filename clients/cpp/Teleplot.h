@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <limits>
@@ -55,6 +56,7 @@
     #include <winsock2.h>
     #include <ws2tcpip.h>
     #include <windows.h>
+    #include <io.h>
     #ifdef _MSC_VER
         #pragma comment(lib, "ws2_32.lib") // (MinGW: link with -lws2_32)
     #endif
@@ -66,6 +68,7 @@
     #include <pthread.h>
     #include <sched.h>
     #include <sys/resource.h>
+    #include <sys/file.h>
     #include <sys/socket.h>
     #include <unistd.h>
     #if defined(__linux__)
@@ -101,6 +104,9 @@ namespace teleplot_types {
         std::uint64_t sendErrors = 0;  // socket or file errors
         std::uint64_t wrongThread = 0; // samples of a oneThread() stack from another thread (dropped)
         std::uint64_t priorityRefused = 0; // the system refused the priority asked for a thread of Teleplot (it kept its own)
+        std::uint64_t fileBytes = 0;       // bytes written to files (doc/storage.md)
+        std::uint64_t filesWritten = 0, filesDeleted = 0;
+        std::uint64_t fileDropped = 0;     // bytes left out of files: queue full (maxQueuedBytes), disk full (freeDisk), maxMemory of a trigger
     };
 
 }
@@ -108,6 +114,8 @@ namespace teleplot_types {
 class Teleplot
 {
     struct Entry_;
+    struct Rule_ { std::string pattern; std::int64_t intervalNs = 0; bool skip = false; bool operator==(Rule_ const& o) const { return pattern == o.pattern && intervalNs == o.intervalNs && skip == o.skip; } };
+    struct FileOut_;
     struct ParamBase_;
     template<class T> struct ParamImpl_;
     struct ActionImpl_;
@@ -306,11 +314,70 @@ public:
 #endif
     };
 
+    // ------------------------------------------------------------------ Outputs (doc/storage.md)
+    // Sizes, in powers of 1000 (as disks are sold)
+    static constexpr std::uint64_t kB(double v) { return static_cast<std::uint64_t>(v * 1e3); }
+    static constexpr std::uint64_t MB(double v) { return static_cast<std::uint64_t>(v * 1e6); }
+    static constexpr std::uint64_t GB(double v) { return static_cast<std::uint64_t>(v * 1e9); }
+    static constexpr const char* NoLabel = ""; // the label of a telemetry that has none
+
+    // Which telemetries an output takes, by their label: take("camera", 200ms) (the first take that matches gives the interval),
+    // skip("camera"); "*" stands for any characters. None: everything.
+    template<class Self>
+    class Selection {
+    public:
+        Self& take(std::string labelPattern, std::chrono::nanoseconds interval = std::chrono::nanoseconds(0)) { rules_.push_back({ std::move(labelPattern), interval.count(), false }); return static_cast<Self&>(*this); }
+        Self& skip(std::string labelPattern) { rules_.push_back({ std::move(labelPattern), 0, true }); return static_cast<Self&>(*this); }
+    protected:
+        friend class Teleplot;
+        std::vector<Rule_> rules_;
+    };
+    class Udp : public Selection<Udp> {
+    public:
+        explicit Udp(std::string host, std::uint16_t port = 47269) : host_(std::move(host)), port_(port) {}
+    private:
+        friend class Teleplot;
+        std::string host_;
+        std::uint16_t port_;
+    };
+    class Output : public Selection<Output> {
+    public:
+        explicit Output(std::function<void(const std::byte*, std::size_t)> fn) : fn_(std::move(fn)) {}
+    private:
+        friend class Teleplot;
+        std::function<void(const std::byte*, std::size_t)> fn_;
+    };
+    // Files in a folder, named by Teleplot: in segments, deleted by a policy, or written when triggered (doc/storage.md)
+    class File : public Selection<File> {
+    public:
+        explicit File(std::string folder) : folder_(std::move(folder)) {}
+        File& prefix(std::string v) { prefix_ = std::move(v); return *this; }                  // default: the client name
+        File& date(bool v = true) { date_ = v; return *this; }                                  // the start date (UTC) in the names
+        File& splitEvery(std::chrono::milliseconds v) { splitEvery_ = v.count(); return *this; } // a new file after this long
+        File& splitAt(std::uint64_t bytes) { splitAt_ = bytes; return *this; }                  // or at this size
+        File& quota(std::uint64_t bytes) { quota_ = bytes; return *this; }                      // deletion: the oldest files beyond this
+        File& maxAge(std::chrono::milliseconds v) { maxAge_ = v.count(); return *this; }        // files last written longer ago
+        File& freeDisk(std::uint64_t bytes) { freeDisk_ = bytes; return *this; }                // and this much left on the disk
+        File& onTrigger(bool v = true) { trigger_ = v; return *this; }                          // written only when trigger() is called
+        File& before(std::chrono::milliseconds v) { before_ = v.count(); return *this; }        // kept in memory, written when triggered
+        File& after(std::chrono::milliseconds v) { after_ = v.count(); return *this; }          // written after the trigger
+        File& maxMemory(std::uint64_t bytes) { maxMemory_ = bytes; return *this; }              // the memory the trigger may use
+    private:
+        friend class Teleplot;
+        std::string folder_, prefix_;
+        bool date_ = true, trigger_ = false;
+        std::int64_t splitEvery_ = 0, maxAge_ = 0, before_ = 60000, after_ = 30000;
+        std::uint64_t splitAt_ = 0, quota_ = 0, freeDisk_ = 0, maxMemory_ = 64000000;
+    };
+
     class Options {
     public:
-        Options& udp(std::string host, std::uint16_t port = 47269) { outputs_.push_back({ 0, std::move(host), port, {}, nullptr }); return *this; }
-        Options& file(std::string path) { outputs_.push_back({ 1, {}, 0, std::move(path), nullptr }); return *this; }
-        Options& output(std::function<void(const std::byte*, std::size_t)> fn) { outputs_.push_back({ 2, {}, 0, {}, std::move(fn) }); return *this; }
+        Options& udp(std::string host, std::uint16_t port = 47269) { return udp(Udp(std::move(host), port)); }
+        Options& udp(Udp u) { Spec_ s; s.kind = 0; s.host = std::move(u.host_); s.port = u.port_; s.rules = std::move(u.rules_); outputs_.push_back(std::move(s)); return *this; }
+        Options& file(std::string path) { Spec_ s; s.kind = 1; s.path = std::move(path); outputs_.push_back(std::move(s)); return *this; } // one file, written for ever
+        Options& file(File f) { Spec_ s; s.kind = 3; s.rules = f.rules_; s.file = std::make_shared<File>(std::move(f)); outputs_.push_back(std::move(s)); return *this; }
+        Options& output(std::function<void(const std::byte*, std::size_t)> fn) { return output(Output(std::move(fn))); }
+        Options& output(Output o) { Spec_ s; s.kind = 2; s.fn = std::move(o.fn_); s.rules = std::move(o.rules_); outputs_.push_back(std::move(s)); return *this; }
         Options& name(std::string clientName) { name_ = std::move(clientName); return *this; }
         Options& clientId(std::uint16_t id) { clientId_ = id; return *this; }
         Options& flushInterval(std::chrono::milliseconds v) { flushInterval_ = v; return *this; }
@@ -323,8 +390,9 @@ public:
         Options& threadAffinity(ThreadAffinity v) { threadAffinity_ = std::move(v); return *this; }
     private:
         friend class Teleplot;
-        struct Output { int kind; std::string host; std::uint16_t port; std::string path; std::function<void(const std::byte*, std::size_t)> fn; };
-        std::vector<Output> outputs_;
+        // kind 0: UDP, 1: one file at a path, 2: a function, 3: files in a folder
+        struct Spec_ { int kind = 0; std::string host; std::uint16_t port = 0; std::string path; std::function<void(const std::byte*, std::size_t)> fn; std::vector<Rule_> rules; std::shared_ptr<File> file; };
+        std::vector<Spec_> outputs_;
         std::string name_;
         std::uint16_t clientId_ = 0;
         std::chrono::milliseconds flushInterval_{20}, describeInterval_{5000}, publishInterval_{200};
@@ -594,7 +662,9 @@ public:
         extensions.clear(); // (companions first: what they still had to send goes out)
         stopThread_();
         flush();
+        stopFiles_(); // (what is queued is written, the files are closed)
         closeOutputs_();
+        runDone_();
     }
 
     // The default one: 127.0.0.1:47269
@@ -602,6 +672,7 @@ public:
 
     void setOptions(Options options) {
         stopThread_();
+        stopFiles_();
         {
             std::lock_guard<std::mutex> s(sendLock_);
             std::lock_guard<Lock_> g(lock_);
@@ -617,6 +688,7 @@ public:
         }
         { std::lock_guard<std::mutex> l(threadMutex_); threadPriority_ = options_.threadPriority_; threadAffinity_ = options_.threadAffinity_; threadReference_ = Scheduling::ofCurrentThread(); threadGeneration_++; }
         if (options_.sendFrom_ == Thread) { startThread_(); }
+        startFiles_();
     }
     Options const& options() const { return options_; }
 
@@ -808,10 +880,45 @@ public:
         }
     }
 
-    // Sends what is queued now
-    void flush() { flush_(false); }
+    // Sends what is queued now (and runs the callbacks of the files written on a trigger, see trigger())
+    void flush() { flush_(false); runDone_(); }
 
-    Stats stats() const { std::lock_guard<Lock_> g(lock_); Stats s = stats_; s.dropped += busy_.load(); s.priorityRefused += priorityRefused_.load(); return s; }
+    // Writes the files with onTrigger() (doc/storage.md): what they kept in memory (before), then what comes until after. The reason
+    // is a log sample of "teleplot.trigger" and is in the names of the files. done(path) is called in poll() / flush() once a file that
+    // holds this trigger is complete (once per file). Costs a flag: the files thread does the work.
+    void trigger(std::string_view reason, std::function<void(std::string const&)> done = nullptr) {
+        if (!active_()) { return; }
+        log("teleplot.trigger", reason);
+        Done_ fn = done ? std::make_shared<std::function<void(std::string const&)>>(std::move(done)) : nullptr;
+        std::int64_t now = steadyMs_();
+        bool any = false;
+        {
+            std::lock_guard<std::mutex> l(filesMutex_);
+            for (auto& fo : fileOuts_) {
+                if (!fo->spec.trigger_ || fo->plain) { continue; }
+                fo->queue.push_back({ FileItem_::TRIGGER, now, nullptr, std::string(reason), fn });
+                any = true;
+            }
+        }
+        if (any) { filesWake_.notify_one(); }
+    }
+
+#ifdef TELEPLOT_TEST_HOOKS
+    std::function<void()> filesHook; // (tests: called at each pass of the files thread, which it may block)
+#endif
+
+    Stats stats() const {
+        std::lock_guard<Lock_> g(lock_);
+        Stats s = stats_;
+        s.dropped += busy_.load();
+        s.priorityRefused += priorityRefused_.load();
+        s.sendErrors += fileErrors_.load();
+        s.fileBytes = fileBytes_.load();
+        s.filesWritten = filesWritten_.load();
+        s.filesDeleted = filesDeleted_.load();
+        s.fileDropped = fileDropped_.load();
+        return s;
+    }
 
 private:
     // ------------------------------------------------------------------ Protocol (doc/binaryProtocol.md)
@@ -916,6 +1023,9 @@ private:
         std::vector<Ref> refs;
         std::size_t head = 0;
         std::int64_t lastKeptNs = std::numeric_limits<std::int64_t>::min();
+        std::vector<std::byte> last;           // the latest sample of a stream, for the start of a file (only when there are file outputs)
+        std::int64_t lastNs = 0, lastRefNs = 0; // (and the reference of the section it was sent in: read back at the very same time)
+        bool hasLast = false, lastSent = false;
         bool empty() const { return head >= refs.size(); }
         std::size_t queuedBytes() const { return empty() ? 0 : bytes.size() - refs[head].at; }
         void push(std::int64_t ns, const std::byte* p, std::size_t n) { refs.push_back({ ns, static_cast<std::uint32_t>(bytes.size()), static_cast<std::uint32_t>(n) }); bytes.insert(bytes.end(), p, p + n); }
@@ -944,6 +1054,7 @@ private:
         std::map<std::uint16_t, Queue_> queues; // section type (or SECT_FLOAT64 << 8 | type)
         std::map<std::uint16_t, Latched_> latched;            // samples sent once, by section key
         std::map<std::string, Latched_> latchedThresholds;    // one per threshold name
+        std::uint32_t routeGen = 1;                           // changes with its label or ATTR_WRITE: outputs choose again
     };
     struct ParamBase_ {
         std::string name;
@@ -1042,8 +1153,80 @@ private:
     using Socket_ = int;
     static constexpr Socket_ BAD_SOCKET_ = -1;
 #endif
-    struct OpenOutput_ { int kind; Socket_ socket = BAD_SOCKET_; sockaddr_in to{}; std::FILE* file = nullptr; std::function<void(const std::byte*, std::size_t)> fn; };
+    static constexpr std::size_t ALL_ = static_cast<std::size_t>(-1); // an output that takes everything: the packet as built
+    struct OpenOutput_ { int kind; Socket_ socket = BAD_SOCKET_; sockaddr_in to{}; std::function<void(const std::byte*, std::size_t)> fn; std::size_t route = ALL_; std::shared_ptr<FileOut_> file; };
     std::vector<OpenOutput_> outputs_;
+
+    // Routes: what the outputs that choose (take / skip) get of each packet built. Outputs with the same choice share one.
+    struct Decision_ { std::uint32_t gen = 0; bool take = true; std::int64_t intervalNs = 0; };
+    struct Route_ {
+        std::vector<Rule_> rules;
+        bool commands = false;                                  // not a file: settings and actions always
+        std::vector<Decision_> decisions;                       // per entry, while its routeGen holds
+        std::unordered_map<std::uint64_t, std::int64_t> lastNs; // (entry << 16 | key) -> the last sample it took (intervals)
+        std::vector<std::byte> out;                             // its packet
+        bool has = false;
+        std::shared_ptr<const std::vector<std::byte>> shared;   // (its packet for the files thread: one copy)
+    };
+    // Where the sections and samples of the packet built are (recorded only when a route needs them)
+    struct Piece_ { std::uint8_t kind; std::uint32_t entry; std::uint16_t key; std::uint32_t at, size; std::int64_t ns; };
+    enum : std::uint8_t { PIECE_ALWAYS = 0, PIECE_ATTR = 1, PIECE_HEAD = 2, PIECE_SAMPLE = 3 };
+    std::vector<Route_> routes_;
+    std::vector<Piece_> pieces_;
+    bool routing_ = false;  // (a route exists: pieces are recorded)
+    bool keepLast_ = false; // (files in a folder: the latest sample of each stream is kept for the start of a file)
+
+    // Files: the sending side queues packets (and markers), a thread of their own writes them (doc/storage.md "Performance first")
+    using Done_ = std::shared_ptr<std::function<void(std::string const&)>>;
+    struct FileItem_ {
+        enum Kind : std::uint8_t { PACKET, NEW_FILE, CHECKPOINT, TRIGGER };
+        Kind kind;
+        std::int64_t ms;                                       // steady clock, when it was queued
+        std::shared_ptr<const std::vector<std::byte>> packet;  // (with its checksum)
+        std::string reason;
+        Done_ done;
+    };
+    struct Known_ { std::filesystem::path path; std::uint64_t counter = 0, size = 0; std::filesystem::file_time_type written; };
+    struct Active_ { std::string reason; std::int64_t untilMs; Done_ done; };
+    struct FileOut_ {
+        File spec;                                 // (plain: one file at spec.folder_, nothing else)
+        bool plain = false;
+        std::size_t route = ALL_;
+        // The queue (filesMutex_)
+        std::deque<FileItem_> queue;
+        std::size_t queuedBytes = 0;
+        // The sending side (sendLock_)
+        bool started = false;
+        std::int64_t startMs = 0;
+        std::uint64_t sentBytes = 0;
+        std::atomic<bool> splitWanted{false};      // (asked by the files thread: a file alone over the quota)
+        // The files thread
+        std::FILE* f = nullptr;
+        std::filesystem::path path;
+        std::string stem, reasons;                 // its name: stem[_reasons].teleplot
+        std::uint64_t written = 0, counter = 0, fileCounter = 0;
+        std::int64_t openedMs = 0, failedMs = 0, scannedMs = 0, checkedMs = std::numeric_limits<std::int64_t>::min() / 2; // (never: a steady clock may start near 0)
+        bool scanned = false, splitAsked = false, diskFull = false;
+        std::vector<Known_> known;                 // its files (names of this output), oldest first
+        std::deque<FileItem_> buffer;              // a trigger: what it keeps in memory, from a checkpoint
+        std::deque<std::uint64_t> checkpoints;     // (their numbers in the buffer)
+        std::uint64_t bufferBytes = 0, firstSeq = 0, nextSeq = 0;
+        bool recording = false;
+        std::int64_t untilMs = 0;
+        std::vector<Active_> triggers;             // the triggers the file being written holds
+        explicit FileOut_(File s) : spec(std::move(s)) {}
+    };
+    std::vector<std::shared_ptr<FileOut_>> fileOuts_;
+    std::mutex filesMutex_;
+    std::condition_variable filesWake_;
+#if !defined(TELEPLOT_SINGLE_THREAD)
+    bool filesStop_ = false;
+    std::thread filesThread_;
+#endif
+    std::mutex doneMutex_;
+    std::vector<std::pair<Done_, std::string>> done_; // callbacks of triggers, run in poll() / flush()
+    std::atomic<std::uint64_t> fileBytes_{0}, filesWritten_{0}, filesDeleted_{0}, fileDropped_{0}, fileErrors_{0};
+    static inline const std::uint8_t FILE_MAGIC_[8] = { 0x54, 0x50, 0x4C, 0x54, 0x0A, 0x01, 0x00, 0x00 }; // "TPLT", a line feed, the file version (doc/files.md)
 
     // ------------------------------------------------------------------ Helpers
     static constexpr bool disabled_() {
@@ -1144,6 +1327,7 @@ private:
         if (found != e.attrs.end() && found->second == data) { return; }
         e.attrs[code] = std::move(data);
         e.attrsDirty = true;
+        if (code == ATTR_LABEL || code == ATTR_WRITE) { e.routeGen++; }
     }
     void attrText_(std::uint32_t index, std::uint8_t code, std::string_view text) {
         if (text.size() > MAX_ATTR_TEXT_) { std::lock_guard<Lock_> g(lock_); stats_.tooBig++; }
@@ -1192,6 +1376,7 @@ private:
         queued_ += size + 8;
         stats_.samples++;
         std::uint8_t type = static_cast<std::uint8_t>(key & 0xFF);
+        if (keepLast_ && type <= SECT_TEXT) { q.last.assign(data, data + size); q.lastNs = ns; q.hasLast = true; q.lastSent = false; } // (numbers and texts: what is in force at the start of a file)
         if (latched_(type) || (type == SECT_CLOUD && e.isShape && (e.shapeType == Line || e.shapeType == Polygon))) {
             Latched_* l;
             if (type == SECT_THRESHOLD) { // one per threshold name: {OPERATOR[8]} {VALUE[64]} {NAME} {COLOR}
@@ -1525,7 +1710,7 @@ private:
         inSend_() = true;
         lastFlushMs_ = steadyMs_();
         packetReady_ = false;
-        if (!tryOnly) { statsDue_(); } // (a nonBlocking caller does not wait for the lock they need)
+        if (!tryOnly) { statsDue_(); fileHeaders_(); } // (a nonBlocking caller does not wait for the lock they need)
         std::vector<std::byte> packet;
         // At most what was queued when it started: samples queued meanwhile (an output that logs what it sends) wait for the next one
         std::size_t packets = 0, limit = 0;
@@ -1535,12 +1720,15 @@ private:
             else { lock_.lock(); }
             if (packets == 0) { limit = 2 + entries_.size() + queued_ / 256; }
             built = ++packets <= limit && buildPacket_(packet);
+            if (built && routing_) { for (auto& r : routes_) { r.has = filter_(r, packet); } }
             lock_.unlock();
             if (!built) { break; }
-            sendPacket_(packet);
+            deliver_(packet);
         }
-        for (auto& out : outputs_) { if (out.file) { std::fflush(out.file); } }
         inSend_() = false;
+#if defined(TELEPLOT_SINGLE_THREAD)
+        if (!fileOuts_.empty()) { filesPass_(false); } // (no thread: the files are written here, see doc/storage.md)
+#endif
     }
 
     // A dashboard line kept to be sent again: it replaces the line of the same path (DASH|Robot/Motion), and a "none" line forgets the
@@ -1557,6 +1745,16 @@ private:
         dashboardLines_.emplace_back(path, std::string(line));
     }
 
+    // What describes a telemetry, in the order it is sent: name first, codes in order, so the newer ones (11 and up: commands) come
+    // last, as the protocol asks
+    static void describe_(Entry_ const& e, std::vector<std::vector<std::byte>>& items) {
+        items.clear();
+        items.push_back(Bytes_().u8(ATTR_NAME).str(e.name));
+        for (auto const& [code, data] : e.attrs) { if (code < ATTR_ARGS) { items.push_back(Bytes_().u8(code).raw(data.data(), data.size())); } }
+        for (auto const& a : e.args) { items.push_back(Bytes_().u8(ATTR_ARGS).raw(a.data(), a.size())); }
+        for (auto const& [code, data] : e.attrs) { if (code > ATTR_ARGS) { items.push_back(Bytes_().u8(code).raw(data.data(), data.size())); } }
+    }
+
     // The next packet: client name, dashboards, descriptions, then samples (lock held). false: nothing to send.
     bool buildPacket_(std::vector<std::byte>& packet) {
         Bytes_ p;
@@ -1566,9 +1764,15 @@ private:
         const std::size_t start = p.b.size(), limit = PACKET_SIZE_ - 2; // (the checksum)
         auto room = [&]() { return limit - p.b.size(); };
         std::int64_t nowMs = steadyMs_(), every = options_.describeInterval_.count();
+        pieces_.clear();
+        auto piece = [&](std::uint8_t kind, std::size_t at, std::uint32_t entry = 0, std::uint16_t key = 0, std::int64_t ns = 0) {
+            if (routing_) { pieces_.push_back({ kind, entry, key, static_cast<std::uint32_t>(at), static_cast<std::uint32_t>(p.b.size() - at), ns }); }
+        };
 
         if (nowMs - nameSentMs_ >= every) {
+            std::size_t at = p.b.size();
             p.u8(SECT_CLIENT_NAME).str(cut_(options_.name_, MAX_NAME_));
+            piece(PIECE_ALWAYS, at);
             nameSentMs_ = nowMs;
         }
         if (nowMs - dashboardsSentMs_ >= every) { // (the lines of the dashboards again, unless some still wait to be sent)
@@ -1576,7 +1780,9 @@ private:
             dashboardsSentMs_ = nowMs;
         }
         while (!dashboards_.empty() && dashboards_.front().size() + 2 <= room()) {
+            std::size_t at = p.b.size();
             p.u8(SECT_DASHBOARD).str(dashboards_.front());
+            piece(PIECE_ALWAYS, at);
             dashboards_.pop_front();
         }
 
@@ -1587,12 +1793,7 @@ private:
             Entry_& e = entries_[i];
             if (!e.attrsDirty && nowMs - e.attrsSentMs < every) { continue; }
             if (e.attrCursor == 0) {
-                e.items.clear();
-                // Name first; codes in order, so the newer ones (11 and up: commands) come last, as the protocol asks
-                e.items.push_back(Bytes_().u8(ATTR_NAME).str(e.name));
-                for (auto const& [code, data] : e.attrs) { if (code < ATTR_ARGS) { e.items.push_back(Bytes_().u8(code).raw(data.data(), data.size())); } }
-                for (auto const& a : e.args) { e.items.push_back(Bytes_().u8(ATTR_ARGS).raw(a.data(), a.size())); }
-                for (auto const& [code, data] : e.attrs) { if (code > ATTR_ARGS) { e.items.push_back(Bytes_().u8(code).raw(data.data(), data.size())); } }
+                describe_(e, e.items);
                 auto again = [&](Latched_ const& l) { // sent once and not since: again, with its own time
                     if (nowMs - l.sentMs < every || !e.queues[l.key].empty()) { return; }
                     for (auto const& part : l.parts) { e.queues[l.key].push(l.ns, part.data(), part.size()); queued_ += part.size() + 8; }
@@ -1606,6 +1807,7 @@ private:
                     full = true;
                     break;
                 }
+                std::size_t at = p.b.size();
                 p.u8(SECT_ATTR).u16(e.id);
                 std::size_t countAt = p.b.size();
                 p.u8(0);
@@ -1616,6 +1818,7 @@ private:
                     count++;
                 }
                 p.b[countAt] = static_cast<std::byte>(count);
+                piece(PIECE_ATTR, at, i);
             }
             if (e.attrCursor >= e.items.size()) { e.attrCursor = 0; e.attrsDirty = false; e.attrsSentMs = nowMs; }
             else { waiting[i] = true; }
@@ -1638,10 +1841,12 @@ private:
                     break;
                 }
                 std::int64_t reference = first.ns;
+                std::size_t headAt = p.b.size();
                 p.u8(f64 ? static_cast<std::uint8_t>(SECT_FLOAT64) : static_cast<std::uint8_t>(key)).u16(e.id).u64(static_cast<std::uint64_t>(std::max<std::int64_t>(0, reference)));
                 std::size_t countAt = p.b.size();
                 p.u8(0);
                 if (f64) { p.u8(static_cast<std::uint8_t>(key & 0xFF)); }
+                piece(PIECE_HEAD, headAt, static_cast<std::uint32_t>(i), key);
                 std::uint8_t count = 0;
                 while (!q.empty() && count < 255) {
                     auto const& ref = q.refs[q.head];
@@ -1649,7 +1854,10 @@ private:
                     // TIMEDIFF is an uint32 of ns (4.29 s): a sample out of it starts a section of its own
                     if (diff < 0 || diff > static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max())) { break; }
                     if (room() < 4 + ref.size) { full = true; break; }
+                    std::size_t sampleAt = p.b.size();
                     p.u32(static_cast<std::uint32_t>(diff)).raw(q.bytes.data() + ref.at, ref.size);
+                    piece(PIECE_SAMPLE, sampleAt, static_cast<std::uint32_t>(i), key, ref.ns);
+                    if (q.hasLast && ref.ns == q.lastNs) { q.lastSent = true; q.lastRefNs = reference; }
                     queued_ -= std::min<std::size_t>(queued_, ref.size + 8);
                     q.pop();
                     count++;
@@ -1693,26 +1901,59 @@ private:
         total("teleplot.sendErrors", now.sendErrors, "Socket or file errors, since the start");
         total("teleplot.wrongThread", now.wrongThread, "Samples of a oneThread() stack from another thread, since the start");
         total("teleplot.priorityRefused", now.priorityRefused, "Priorities or CPUs the system refused to a thread of Teleplot, since the start");
+        if (fileOuts_.empty()) { return; }
+        telemetry("teleplot.fileBytes").unit("B/s").label("teleplot files").desc("Bytes written to files per second").update(static_cast<double>(now.fileBytes - before.fileBytes) / seconds);
+        auto files = [&](const char* name, std::uint64_t value, const char* unit, const char* desc) { telemetry(name).unit(unit).label("teleplot files").desc(desc).update(static_cast<double>(value)); };
+        files("teleplot.filesWritten", now.filesWritten, "", "Files written, since the start");
+        files("teleplot.filesDeleted", now.filesDeleted, "", "Files deleted (quota, maxAge, freeDisk), since the start");
+        files("teleplot.fileDropped", now.fileDropped, "B", "Bytes left out of files (queue full, disk full, maxMemory of a trigger), since the start");
     }
 
-    void sendPacket_(std::vector<std::byte>& packet) { // (send lock held)
+    static void seal_(std::vector<std::byte>& packet) { // (the checksum: the sum of the bytes before it, 16 bits)
         std::uint16_t checksum = 0;
         for (std::byte b : packet) { checksum = static_cast<std::uint16_t>(checksum + static_cast<std::uint8_t>(b)); }
         packet.push_back(static_cast<std::byte>(checksum & 0xFF));
         packet.push_back(static_cast<std::byte>(checksum >> 8));
+    }
+    bool sendTo_(OpenOutput_& out, std::vector<std::byte> const& packet) {
+        if (out.kind == 2) { if (out.fn) { out.fn(packet.data(), packet.size()); } return true; }
+        if (out.socket == BAD_SOCKET_) { return false; } // (non-blocking: a packet the system does not take is dropped, never waited for)
+        return ::sendto(out.socket, reinterpret_cast<const char*>(packet.data()), static_cast<int>(packet.size()), 0, reinterpret_cast<const sockaddr*>(&out.to), static_cast<int>(sizeof(out.to))) >= 0;
+    }
+    // An answer to a call: to the outputs that are not files, whatever they take (send lock held)
+    void sendPacket_(std::vector<std::byte>& packet) {
+        seal_(packet);
         std::uint64_t errors = 0;
+        for (auto& out : outputs_) { if (out.kind != 1 && out.kind != 3 && !sendTo_(out, packet)) { errors++; } }
+        std::lock_guard<Lock_> g(lock_);
+        stats_.packets++;
+        stats_.bytes += packet.size();
+        stats_.sendErrors += errors;
+    }
+    // A packet built, and what each route takes of it, to every output (send lock held). Files: queued for the files thread.
+    void deliver_(std::vector<std::byte>& packet) {
+        seal_(packet);
+        for (auto& r : routes_) { if (r.has) { seal_(r.out); } r.shared.reset(); }
+        std::shared_ptr<const std::vector<std::byte>> shared;
+        std::int64_t now = fileOuts_.empty() ? 0 : steadyMs_();
+        std::uint64_t errors = 0;
+        bool wake = false;
         for (auto& out : outputs_) {
-            if (out.kind == 0 && out.socket != BAD_SOCKET_) {
-                auto sent = ::sendto(out.socket, reinterpret_cast<const char*>(packet.data()), static_cast<int>(packet.size()), 0, reinterpret_cast<const sockaddr*>(&out.to), static_cast<int>(sizeof(out.to)));
-                if (sent < 0) { errors++; }
-            }
-            else if (out.kind == 1 && out.file) {
-                std::uint8_t length[4] = { static_cast<std::uint8_t>(packet.size()), static_cast<std::uint8_t>(packet.size() >> 8), static_cast<std::uint8_t>(packet.size() >> 16), static_cast<std::uint8_t>(packet.size() >> 24) };
-                if (std::fwrite(length, 1, 4, out.file) != 4 || std::fwrite(packet.data(), 1, packet.size(), out.file) != packet.size()) { errors++; }
-            }
-            else if (out.kind == 2 && out.fn) { out.fn(packet.data(), packet.size()); }
-            else { errors++; }
+            Route_* r = out.route == ALL_ ? nullptr : &routes_[out.route];
+            if (r && !r->has) { continue; }
+            std::vector<std::byte> const& bytes = r ? r->out : packet;
+            if (!out.file) { if (!sendTo_(out, bytes)) { errors++; } continue; }
+            auto& copy = r ? r->shared : shared;
+            if (!copy) { copy = std::make_shared<const std::vector<std::byte>>(bytes); }
+            FileOut_& fo = *out.file;
+            std::lock_guard<std::mutex> l(filesMutex_);
+            if (fo.queuedBytes + copy->size() > options_.maxQueuedBytes_) { fileDropped_ += copy->size(); continue; } // (never waits for the disk)
+            fo.queue.push_back({ FileItem_::PACKET, now, copy, {}, nullptr });
+            fo.queuedBytes += copy->size();
+            fo.sentBytes += copy->size();
+            wake = wake || fo.queuedBytes >= 65536;
         }
+        if (wake) { filesWake_.notify_one(); }
         std::lock_guard<Lock_> g(lock_);
         stats_.packets++;
         stats_.bytes += packet.size();
@@ -1752,18 +1993,27 @@ private:
 #endif
                 }
             }
-            else if (spec.kind == 1) {
-#ifdef _MSC_VER
-                if (fopen_s(&out.file, spec.path.c_str(), "wb") != 0) { out.file = nullptr; }
-#else
-                out.file = std::fopen(spec.path.c_str(), "wb");
-#endif
-                static const std::uint8_t magic[8] = { 0x54, 0x50, 0x4C, 0x54, 0x0A, 0x01, 0x00, 0x00 }; // "TPLT", a line feed, the file version (doc/files.md)
-                if (out.file) { std::fwrite(magic, 1, 8, out.file); } else { stats_.sendErrors++; }
+            else if (spec.kind == 1 || spec.kind == 3) {
+                out.file = std::make_shared<FileOut_>(spec.kind == 1 ? File(spec.path) : *spec.file);
+                out.file->plain = spec.kind == 1;
+                if (spec.kind == 3) {
+                    std::string& prefix = out.file->spec.prefix_;
+                    prefix = safeName_(prefix.empty() ? options_.name_ : prefix);
+                    keepLast_ = true;
+                }
             }
             else { out.fn = spec.fn; }
+            // Outputs that choose share a route when they choose the same (files apart: settings and actions go to the others)
+            bool commands = spec.kind == 0 || spec.kind == 2;
+            if (!spec.rules.empty()) {
+                auto same = std::find_if(routes_.begin(), routes_.end(), [&](Route_ const& r) { return r.rules == spec.rules && r.commands == commands; });
+                if (same == routes_.end()) { routes_.emplace_back(); routes_.back().rules = spec.rules; routes_.back().commands = commands; same = routes_.end() - 1; }
+                out.route = static_cast<std::size_t>(same - routes_.begin());
+            }
+            if (out.file) { out.file->route = out.route; std::lock_guard<std::mutex> l(filesMutex_); fileOuts_.push_back(out.file); }
             outputs_.push_back(std::move(out));
         }
+        routing_ = !routes_.empty();
     }
     void closeOutputs_() {
         for (auto& out : outputs_) {
@@ -1774,9 +2024,501 @@ private:
                 ::close(out.socket);
 #endif
             }
-            if (out.file) { std::fclose(out.file); }
         }
         outputs_.clear();
+        routes_.clear();
+        routing_ = keepLast_ = false;
+        std::lock_guard<std::mutex> l(filesMutex_);
+        fileOuts_.clear();
+    }
+
+    // ------------------------------------------------------------------ Routes (doc/storage.md "Choosing telemetries")
+    static bool globMatch_(std::string_view pattern, std::string_view text) { // ("*": any characters)
+        std::size_t p = 0, t = 0, star = std::string_view::npos, mark = 0;
+        while (t < text.size()) {
+            if (p < pattern.size() && pattern[p] == '*') { star = p++; mark = t; }
+            else if (p < pattern.size() && pattern[p] == text[t]) { ++p; ++t; }
+            else if (star != std::string_view::npos) { p = star + 1; t = ++mark; }
+            else { return false; }
+        }
+        while (p < pattern.size() && pattern[p] == '*') { ++p; }
+        return p == pattern.size();
+    }
+    // Does a route take an entry, and at which interval: decided once per label (lock held)
+    Decision_ decide_(Route_& r, std::uint32_t index) {
+        if (r.decisions.size() <= index) { r.decisions.resize(entries_.size()); }
+        Decision_& d = r.decisions[index];
+        Entry_& e = entries_[index];
+        if (d.gen == e.routeGen) { return d; }
+        d = Decision_{};
+        d.gen = e.routeGen;
+        if (r.commands && e.attrs.count(ATTR_WRITE)) { return d; } // (the page cannot command what it does not see)
+        auto found = e.attrs.find(ATTR_LABEL);
+        std::string_view label;
+        if (found != e.attrs.end() && !found->second.empty()) { label = std::string_view(reinterpret_cast<const char*>(found->second.data()), found->second.size() - 1); }
+        for (auto const& rule : r.rules) { if (rule.skip && globMatch_(rule.pattern, label)) { d.take = false; return d; } }
+        bool takes = false;
+        for (auto const& rule : r.rules) {
+            if (rule.skip) { continue; }
+            takes = true;
+            if (globMatch_(rule.pattern, label)) { d.intervalNs = rule.intervalNs; return d; } // (the first take that matches)
+        }
+        d.take = !takes;
+        return d;
+    }
+    // What an interval may leave out: numbers, poses of shapes, pictures, clouds (not the points of a line). Never texts.
+    static bool thinned_(Entry_ const& e, std::uint16_t key) {
+        std::uint8_t t = static_cast<std::uint8_t>(key & 0xFF);
+        if (t == SECT_CLOUD) { return !(e.isShape && (e.shapeType == Line || e.shapeType == Polygon)); }
+        return t == SECT_NUMBER || t == SECT_NUMBER_2D || t == SECT_NUMBER_3D || t == SECT_IMAGE || (t >= SECT_POSITION && t <= SECT_QUATERNION);
+    }
+    bool allow_(Route_& r, std::uint32_t index, std::uint16_t key, std::int64_t ns, std::int64_t intervalNs) {
+        if (intervalNs <= 0 || !thinned_(entries_[index], key)) { return true; }
+        auto [it, fresh] = r.lastNs.try_emplace(static_cast<std::uint64_t>(index) << 16 | key, ns);
+        if (fresh || ns == it->second) { return true; } // (the parts of a picture or a cloud have its time)
+        if (ns - it->second < intervalNs) { return false; }
+        it->second = ns;
+        return true;
+    }
+    // What a route takes of the packet built, from its pieces (lock held). false: nothing.
+    bool filter_(Route_& r, std::vector<std::byte> const& packet) {
+        r.out.assign(packet.begin(), packet.begin() + 4);
+        std::size_t head = std::string::npos;
+        std::uint8_t count = 0;
+        Decision_ d;
+        auto close = [&] {
+            if (head == std::string::npos) { return; }
+            if (count == 0) { r.out.resize(head); } else { r.out[head + 11] = static_cast<std::byte>(count); } // (TYPE ID REFERENCE COUNT)
+            head = std::string::npos;
+        };
+        auto copy = [&](Piece_ const& pc) { r.out.insert(r.out.end(), packet.begin() + pc.at, packet.begin() + pc.at + pc.size); };
+        for (auto const& pc : pieces_) {
+            if (pc.kind == PIECE_SAMPLE) {
+                if (head != std::string::npos && allow_(r, pc.entry, pc.key, pc.ns, d.intervalNs)) { copy(pc); count++; }
+                continue;
+            }
+            close();
+            if (pc.kind == PIECE_ALWAYS) { copy(pc); }
+            else if (pc.kind == PIECE_ATTR) { if (decide_(r, pc.entry).take) { copy(pc); } }
+            else {
+                d = decide_(r, pc.entry);
+                if (d.take) { head = r.out.size(); count = 0; copy(pc); }
+            }
+        }
+        close();
+        return r.out.size() > 4;
+    }
+
+    // ------------------------------------------------------------------ Files (doc/storage.md)
+    // Names: what is not a letter, a digit, "." or "-" becomes "-" ("_" separates the parts of a name)
+    static std::string safeName_(std::string_view s) {
+        std::string out(s);
+        for (char& c : out) { if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-') { c = '-'; } }
+        return out;
+    }
+    // The reasons of the triggers a file holds, for its name: distinct, in order, at most 3 and 64 characters, then "+2more"
+    static std::string reasonsName_(std::vector<Active_> const& triggers) {
+        std::vector<std::string> reasons;
+        for (auto const& a : triggers) {
+            std::string r = safeName_(a.reason.empty() ? std::string_view("trigger") : std::string_view(a.reason));
+            if (std::find(reasons.begin(), reasons.end(), r) == reasons.end()) { reasons.push_back(r); }
+        }
+        std::string name;
+        std::size_t shown = 0;
+        for (; shown < reasons.size() && shown < 3; ++shown) {
+            std::size_t size = name.size() + (shown ? 1 : 0) + reasons[shown].size();
+            if (shown > 0 && size > 64) { break; }
+            name += (shown ? "+" : "") + reasons[shown].substr(0, 64);
+        }
+        if (shown < reasons.size()) { name += "+" + std::to_string(reasons.size() - shown) + "more"; }
+        return name;
+    }
+    // prefix_[date_]counter[_reasons].teleplot: is it a name of this prefix (its counter), and one this output writes (mine)
+    static bool parseName_(std::string const& name, FileOut_ const& fo, std::uint64_t& counter, bool& mine) {
+        std::string const& prefix = fo.spec.prefix_;
+        if (name.compare(0, prefix.size() + 1, prefix + "_") != 0) { return false; }
+        std::size_t at = prefix.size() + 1;
+        static const char* DATE = "0000-00-00_00-00-00";
+        bool dated = name.size() >= at + 20 && name[at + 19] == '_';
+        for (std::size_t i = 0; dated && i < 19; ++i) { dated = DATE[i] == '0' ? std::isdigit(static_cast<unsigned char>(name[at + i])) != 0 : name[at + i] == DATE[i]; }
+        if (dated) { at += 20; }
+        std::size_t digits = at;
+        while (digits < name.size() && std::isdigit(static_cast<unsigned char>(name[digits]))) { ++digits; }
+        if (digits - at < 4 || digits - at > 18) { return false; }
+        counter = std::stoull(name.substr(at, digits - at));
+        std::string rest = name.substr(digits);
+        static const std::string EXT = ".teleplot";
+        bool reasons;
+        if (rest == EXT) { reasons = false; }
+        else if (rest.size() > EXT.size() + 1 && rest[0] == '_' && rest.compare(rest.size() - EXT.size(), EXT.size(), EXT) == 0) { reasons = true; }
+        else { return false; }
+        mine = dated == fo.spec.date_ && reasons == fo.spec.trigger_;
+        return true;
+    }
+    static bool isTeleplotFile_(std::filesystem::path const& path) {
+        std::FILE* f = openFile_(path, "rb");
+        if (!f) { return false; }
+        std::uint8_t head[8] = { 0 };
+        bool same = std::fread(head, 1, 8, f) == 8 && std::memcmp(head, FILE_MAGIC_, 8) == 0;
+        std::fclose(f);
+        return same;
+    }
+    static std::FILE* openFile_(std::filesystem::path const& path, const char* mode) {
+#ifdef _MSC_VER
+        std::FILE* f = nullptr;
+        if (_wfopen_s(&f, path.c_str(), std::wstring(mode, mode + std::strlen(mode)).c_str()) != 0) { return nullptr; }
+        return f;
+#else
+        return std::fopen(path.string().c_str(), mode);
+#endif
+    }
+    static std::string dateText_() { // (now, UTC: sorts by time, no daylight saving jump)
+        std::time_t t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        std::tm tm{};
+#ifdef _WIN32
+        gmtime_s(&tm, &t);
+#else
+        gmtime_r(&t, &tm);
+#endif
+        char text[32];
+        std::strftime(text, sizeof(text), "%Y-%m-%d_%H-%M-%S", &tm);
+        return text;
+    }
+
+    // ---- The sending side (send lock held): what a file starts with
+    static std::int64_t checkpointEvery_(File const& s) { return std::max<std::int64_t>(1000, s.before_ / 4); }
+    // At the start of a send: a file output that starts a file (in segments) or a checkpoint (a trigger) gets what is in force first
+    void fileHeaders_() {
+        if (fileOuts_.empty()) { return; }
+        std::int64_t now = steadyMs_();
+        for (auto& fo : fileOuts_) {
+            File const& s = fo->spec;
+            if (fo->plain) { continue; }
+            bool due = !fo->started || fo->splitWanted.exchange(false);
+            if (s.trigger_) { due = due || now - fo->startMs >= checkpointEvery_(s); }
+            else { due = due || (s.splitEvery_ > 0 && now - fo->startMs >= s.splitEvery_) || (s.splitAt_ > 0 && fo->sentBytes >= s.splitAt_); }
+            if (!due) { continue; }
+            std::vector<std::shared_ptr<const std::vector<std::byte>>> packets;
+            {
+                std::lock_guard<Lock_> g(lock_);
+                if (fo->started && !s.trigger_ && queued_ == 0) { continue; } // (a new file when there is something to write in it)
+                header_(*fo, packets);
+            }
+            fo->started = true;
+            fo->startMs = now;
+            fo->sentBytes = 0;
+            {
+                std::lock_guard<std::mutex> l(filesMutex_); // (never left out: a file needs its start)
+                fo->queue.push_back({ s.trigger_ ? FileItem_::CHECKPOINT : FileItem_::NEW_FILE, now, nullptr, {}, nullptr });
+                for (auto& p : packets) { fo->queue.push_back({ FileItem_::PACKET, now, p, {}, nullptr }); fo->queuedBytes += p->size(); }
+            }
+            filesWake_.notify_one();
+        }
+    }
+    // What is in force, for the telemetries an output takes: the client name, the dashboard lines, the descriptions, the samples sent
+    // once and the latest sample of each stream (numbers and texts), each at its own time (lock held)
+    void header_(FileOut_& fo, std::vector<std::shared_ptr<const std::vector<std::byte>>>& out) {
+        const std::size_t limit = PACKET_SIZE_ - 2;
+        Bytes_ p;
+        auto start = [&] { p.b.clear(); p.u8(MARKER_).u8(VERSION_).u16(clientId_); };
+        auto finish = [&] { if (p.b.size() > 4) { seal_(p.b); out.push_back(std::make_shared<const std::vector<std::byte>>(std::move(p.b))); } start(); };
+        auto room = [&](std::size_t n) { if (p.b.size() + n > limit) { finish(); } };
+        start();
+        std::string name = cut_(options_.name_, MAX_NAME_);
+        room(name.size() + 2);
+        p.u8(SECT_CLIENT_NAME).str(name);
+        for (auto const& kept : dashboardLines_) { room(kept.second.size() + 2); p.u8(SECT_DASHBOARD).str(kept.second); }
+        Route_* r = fo.route == ALL_ ? nullptr : &routes_[fo.route];
+        std::vector<std::vector<std::byte>> items;
+        for (std::uint32_t i = 0; i < entries_.size(); ++i) {
+            if (r && !decide_(*r, i).take) { continue; }
+            Entry_& e = entries_[i];
+            auto sample = [&](std::uint16_t key, std::int64_t reference, std::int64_t ns, std::vector<std::byte> const& data) {
+                bool f64 = (key >> 8) == SECT_FLOAT64;
+                room(17 + data.size());
+                p.u8(f64 ? static_cast<std::uint8_t>(SECT_FLOAT64) : static_cast<std::uint8_t>(key)).u16(e.id).u64(static_cast<std::uint64_t>(std::max<std::int64_t>(0, reference))).u8(1);
+                if (f64) { p.u8(static_cast<std::uint8_t>(key & 0xFF)); }
+                p.u32(static_cast<std::uint32_t>(ns - reference)).raw(data.data(), data.size());
+            };
+            describe_(e, items);
+            for (std::size_t at = 0; at < items.size();) {
+                if (p.b.size() + 4 + items[at].size() > limit) {
+                    if (p.b.size() > 4) { finish(); } else { ++at; } // (cannot fit even alone: skipped)
+                    continue;
+                }
+                p.u8(SECT_ATTR).u16(e.id);
+                std::size_t countAt = p.b.size();
+                p.u8(0);
+                std::uint8_t count = 0;
+                while (at < items.size() && count < 255 && p.b.size() + items[at].size() <= limit) { p.raw(items[at].data(), items[at].size()); ++at; ++count; }
+                p.b[countAt] = static_cast<std::byte>(count);
+            }
+            for (auto const& [key, l] : e.latched) { for (auto const& part : l.parts) { sample(l.key, l.ns, l.ns, part); } }
+            for (auto const& [threshold, l] : e.latchedThresholds) { for (auto const& part : l.parts) { sample(l.key, l.ns, l.ns, part); } }
+            // (as it was sent, so the page reads the very same time and keeps the repeat once; not sent yet: it comes after)
+            for (auto const& [key, q] : e.queues) { if (q.hasLast && q.lastSent) { sample(key, q.lastRefNs, q.lastNs, q.last); } }
+        }
+        finish();
+    }
+
+    // ---- The files thread
+    void startFiles_() {
+#if !defined(TELEPLOT_SINGLE_THREAD)
+        if (fileOuts_.empty()) { return; }
+        filesStop_ = false;
+        filesThread_ = std::thread([this] {
+            std::uint64_t applied = 0;
+            bool first = true;
+            for (;;) {
+                {
+                    std::unique_lock<std::mutex> l(filesMutex_);
+                    if (!filesStop_) { filesWake_.wait_for(l, std::chrono::milliseconds(50)); }
+                    if (filesStop_) { break; }
+                }
+                std::optional<std::tuple<Scheduling, ThreadPriority, ThreadAffinity>> apply;
+                {
+                    std::lock_guard<std::mutex> t(threadMutex_);
+                    if (first || applied != threadGeneration_) { applied = threadGeneration_; first = false; apply.emplace(threadReference_, threadPriority_, threadAffinity_); }
+                }
+                if (apply && !std::get<0>(*apply).applyToCurrentThread(std::get<1>(*apply), std::get<2>(*apply))) { priorityRefused_++; }
+                filesPass_(false);
+            }
+            filesPass_(true);
+        });
+#endif
+    }
+    void stopFiles_() {
+#if defined(TELEPLOT_SINGLE_THREAD)
+        if (!fileOuts_.empty()) { filesPass_(true); }
+#else
+        if (!filesThread_.joinable()) { return; }
+        { std::lock_guard<std::mutex> l(filesMutex_); filesStop_ = true; }
+        filesWake_.notify_all();
+        filesThread_.join();
+#endif
+    }
+    void runDone_() {
+        std::vector<std::pair<Done_, std::string>> done;
+        { std::lock_guard<std::mutex> l(doneMutex_); done.swap(done_); }
+        for (auto& [fn, path] : done) { if (fn && *fn) { (*fn)(path); } }
+    }
+    // What is queued, written; recordings that end, closed; old files, deleted. final: everything closed.
+    void filesPass_(bool final) {
+#ifdef TELEPLOT_TEST_HOOKS
+        if (filesHook) { filesHook(); }
+#endif
+        std::int64_t now = steadyMs_();
+        std::vector<std::shared_ptr<FileOut_>> outs;
+        { std::lock_guard<std::mutex> l(filesMutex_); outs = fileOuts_; }
+        for (auto& fo : outs) {
+            std::deque<FileItem_> items;
+            { std::lock_guard<std::mutex> l(filesMutex_); items.swap(fo->queue); fo->queuedBytes = 0; }
+            if (fo->plain && !fo->f && fo->failedMs == 0) { openNext_(*fo, now); } // (created at the start, as before)
+            for (auto& item : items) { handle_(*fo, item, now); }
+            if (fo->spec.trigger_ && !fo->plain) {
+                evict_(*fo, now);
+                if (fo->recording && (now >= fo->untilMs || final)) { closeFile_(*fo); fo->recording = false; fo->triggers.clear(); }
+            }
+            if (fo->f) { std::fflush(fo->f); } // (given to the system at each pass; synced when the file closes)
+            if (final) { closeFile_(*fo); }
+            else if (!fo->plain) { retention_(*fo, now, false); }
+        }
+    }
+    void handle_(FileOut_& fo, FileItem_& item, std::int64_t now) {
+        File const& s = fo.spec;
+        switch (item.kind) {
+            case FileItem_::NEW_FILE: closeFile_(fo); fo.reasons.clear(); openNext_(fo, now); break;
+            case FileItem_::CHECKPOINT: buffer_(fo, item); break;
+            case FileItem_::TRIGGER: triggered_(fo, item, now); break;
+            case FileItem_::PACKET:
+                if (s.trigger_ && !fo.plain) {
+                    buffer_(fo, item);
+                    if (!fo.recording) { break; }
+                    write_(fo, *item.packet);
+                    bool split = (s.splitAt_ > 0 && fo.written >= s.splitAt_) || (s.splitEvery_ > 0 && now - fo.openedMs >= s.splitEvery_) || (s.quota_ > 0 && fo.written > s.quota_);
+                    if (split) { // (it goes on in a new file, from the latest checkpoint: each file can be read alone)
+                        closeFile_(fo);
+                        fo.triggers.erase(std::remove_if(fo.triggers.begin(), fo.triggers.end(), [&](Active_ const& a) { return a.untilMs <= now; }), fo.triggers.end());
+                        fo.recording = !fo.triggers.empty() && record_(fo, now, true);
+                    }
+                    break;
+                }
+                if (!fo.f) { openNext_(fo, now); }
+                write_(fo, *item.packet);
+                if (s.quota_ > 0 && fo.written > s.quota_ && !fo.splitAsked) { fo.splitAsked = true; fo.splitWanted = true; } // (alone over the quota: a split)
+                break;
+        }
+    }
+    void triggered_(FileOut_& fo, FileItem_& item, std::int64_t now) {
+        Active_ a{ item.reason, item.ms + fo.spec.after_, item.done };
+        if (fo.recording) { fo.triggers.push_back(a); fo.untilMs = std::max(fo.untilMs, a.untilMs); return; } // (again: the same file goes on)
+        fo.triggers = { a };
+        fo.untilMs = a.untilMs;
+        fo.recording = record_(fo, now, false);
+    }
+    // A file for the triggers it holds, and what the memory has, from its first checkpoint (or its latest: a file that goes on)
+    bool record_(FileOut_& fo, std::int64_t now, bool latest) {
+        fo.reasons = reasonsName_(fo.triggers);
+        if (!openNext_(fo, now)) { fo.triggers.clear(); return false; }
+        std::size_t from = latest && !fo.checkpoints.empty() ? static_cast<std::size_t>(fo.checkpoints.back() - fo.firstSeq) : 0;
+        for (std::size_t i = from; i < fo.buffer.size(); ++i) { if (fo.buffer[i].packet) { write_(fo, *fo.buffer[i].packet); } }
+        return true;
+    }
+    void buffer_(FileOut_& fo, FileItem_& item) {
+        if (item.kind == FileItem_::CHECKPOINT) { fo.checkpoints.push_back(fo.nextSeq); }
+        fo.bufferBytes += item.packet ? item.packet->size() : 0;
+        fo.buffer.push_back(item);
+        fo.nextSeq++;
+    }
+    void popBuffer_(FileOut_& fo) {
+        if (!fo.checkpoints.empty() && fo.checkpoints.front() == fo.firstSeq) { fo.checkpoints.pop_front(); }
+        fo.bufferBytes -= fo.buffer.front().packet ? fo.buffer.front().packet->size() : 0;
+        fo.buffer.pop_front();
+        fo.firstSeq++;
+    }
+    // The memory of a trigger: from the latest checkpoint at or before the start of its window (before), within maxMemory
+    void evict_(FileOut_& fo, std::int64_t now) {
+        std::int64_t start = now - fo.spec.before_;
+        while (fo.checkpoints.size() >= 2 && fo.buffer[static_cast<std::size_t>(fo.checkpoints[1] - fo.firstSeq)].ms <= start) {
+            std::uint64_t next = fo.checkpoints[1]; // (popping the first checkpoint shortens the list)
+            while (fo.firstSeq < next) { popBuffer_(fo); }
+        }
+        while (fo.bufferBytes > fo.spec.maxMemory_ && !fo.buffer.empty()) { // (the oldest go first: before is shorter, counted)
+            fileDropped_ += fo.buffer.front().packet ? fo.buffer.front().packet->size() : 0;
+            popBuffer_(fo);
+        }
+        // Before its first checkpoint, nothing a file can start from
+        while (!fo.buffer.empty() && fo.buffer.front().kind != FileItem_::CHECKPOINT && (!fo.checkpoints.empty() || fo.buffer.front().ms < start)) { popBuffer_(fo); }
+    }
+    // The next file of an output: a counter one more than any of its prefix, created exclusively (another process may write there too)
+    bool openNext_(FileOut_& fo, std::int64_t now) {
+        namespace fs = std::filesystem;
+        if (fo.failedMs != 0 && now - fo.failedMs < 10000) { return false; } // (tried again every 10 s)
+        std::error_code ec;
+        if (fo.plain) { fo.path = fo.spec.folder_; fo.f = openFile_(fo.path, "wb"); }
+        else {
+            fs::create_directories(fo.spec.folder_, ec);
+            if (!fo.scanned) { scan_(fo, now); }
+            std::string date = fo.spec.date_ ? dateText_() + "_" : "";
+            for (int tries = 0; tries < 1000 && !fo.f; ++tries) {
+                char counter[24];
+                std::snprintf(counter, sizeof(counter), "%04llu", static_cast<unsigned long long>(++fo.counter));
+                fo.stem = fo.spec.prefix_ + "_" + date + counter;
+                fo.fileCounter = fo.counter;
+                fo.path = fs::path(fo.spec.folder_) / (fo.stem + (fo.reasons.empty() ? "" : "_" + fo.reasons) + ".teleplot");
+                fo.f = openFile_(fo.path, "wbx");
+                if (!fo.f && errno != EEXIST) { break; }
+            }
+        }
+        if (!fo.f) { fileErrors_++; fo.failedMs = std::max<std::int64_t>(1, now); return false; }
+        fo.failedMs = 0;
+        std::setvbuf(fo.f, nullptr, _IOFBF, 65536);
+#if !defined(_WIN32)
+        if (flock(fileno(fo.f), LOCK_EX | LOCK_NB) != 0) { fileErrors_++; } // (another process does not delete it while it is written; Windows: an open file cannot be)
+#endif
+        fo.written = 0;
+        fo.openedMs = now;
+        fo.splitAsked = false;
+        if (std::fwrite(FILE_MAGIC_, 1, 8, fo.f) == 8) { fo.written = 8; fileBytes_ += 8; } else { fileErrors_++; }
+        filesWritten_++;
+        return true;
+    }
+    void write_(FileOut_& fo, std::vector<std::byte> const& packet) {
+        if (!fo.f || fo.diskFull) { fileDropped_ += packet.size(); return; }
+        std::uint8_t length[4] = { static_cast<std::uint8_t>(packet.size()), static_cast<std::uint8_t>(packet.size() >> 8), static_cast<std::uint8_t>(packet.size() >> 16), static_cast<std::uint8_t>(packet.size() >> 24) };
+        if (std::fwrite(length, 1, 4, fo.f) != 4 || std::fwrite(packet.data(), 1, packet.size(), fo.f) != packet.size()) { fileErrors_++; return; }
+        fo.written += 4 + packet.size();
+        fileBytes_ += 4 + packet.size();
+    }
+    void closeFile_(FileOut_& fo) {
+        if (!fo.f) { return; }
+        std::fflush(fo.f);
+#ifdef _WIN32
+        if (_commit(_fileno(fo.f)) != 0) { fileErrors_++; }
+#else
+        if (fsync(fileno(fo.f)) != 0) { fileErrors_++; }
+#endif
+        std::fclose(fo.f);
+        fo.f = nullptr;
+        if (fo.plain) { return; }
+        std::error_code ec;
+        if (fo.spec.trigger_) { // (the reasons that came while it was written: in its name now)
+            std::string reasons = reasonsName_(fo.triggers);
+            if (reasons != fo.reasons) {
+                std::filesystem::path renamed = fo.path.parent_path() / (fo.stem + "_" + reasons + ".teleplot");
+                std::filesystem::rename(fo.path, renamed, ec);
+                if (!ec) { fo.path = renamed; fo.reasons = reasons; }
+            }
+        }
+        fo.known.push_back({ fo.path, fo.fileCounter, fo.written, std::filesystem::last_write_time(fo.path, ec) });
+        if (!fo.triggers.empty()) {
+            std::lock_guard<std::mutex> l(doneMutex_);
+            for (auto const& a : fo.triggers) { if (a.done) { done_.push_back({ a.done, fo.path.string() }); } }
+        }
+        retention_(fo, steadyMs_(), true);
+    }
+    // The files of this output in its folder (names of its own, starting as a Teleplot file); the highest counter of its prefix
+    void scan_(FileOut_& fo, std::int64_t now) {
+        namespace fs = std::filesystem;
+        fo.scanned = true;
+        fo.scannedMs = now;
+        fo.known.clear();
+        std::error_code ec;
+        for (fs::directory_iterator it(fo.spec.folder_, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code e2;
+            if (!it->is_regular_file(e2)) { continue; }
+            std::uint64_t counter = 0;
+            bool mine = false;
+            if (!parseName_(it->path().filename().string(), fo, counter, mine)) { continue; }
+            fo.counter = std::max(fo.counter, counter);
+            if (!mine || (fo.f && it->path() == fo.path) || !isTeleplotFile_(it->path())) { continue; }
+            fo.known.push_back({ it->path(), counter, static_cast<std::uint64_t>(it->file_size(e2)), it->last_write_time(e2) });
+        }
+        std::sort(fo.known.begin(), fo.known.end(), [](Known_ const& a, Known_ const& b) { return a.counter < b.counter; });
+    }
+    // Deletes a file of the list unless another process writes it (it holds a lock on it; Windows: an open file cannot be deleted)
+    bool remove_(FileOut_& fo, std::size_t i) {
+        std::filesystem::path const& path = fo.known[i].path;
+        bool removed;
+#ifdef _WIN32
+        std::error_code ec;
+        removed = std::filesystem::remove(path, ec);
+        bool gone = !removed && !std::filesystem::exists(path, ec);
+#else
+        int fd = ::open(path.c_str(), O_RDONLY);
+        if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0) { ::close(fd); return false; }
+        removed = ::unlink(path.c_str()) == 0;
+        bool gone = !removed && errno == ENOENT;
+        if (fd >= 0) { ::close(fd); }
+#endif
+        if (removed) { filesDeleted_++; }
+        if (removed || gone) { fo.known.erase(fo.known.begin() + static_cast<std::ptrdiff_t>(i)); }
+        return removed || gone;
+    }
+    // Deletion (off without quota, maxAge, freeDisk): the oldest files of this output first, never the one written, never others
+    void retention_(FileOut_& fo, std::int64_t now, bool force) {
+        File const& s = fo.spec;
+        if (s.quota_ == 0 && s.maxAge_ == 0 && s.freeDisk_ == 0) { return; }
+        if (!force && now - fo.checkedMs < (fo.diskFull ? 1000 : 10000)) { return; }
+        fo.checkedMs = now;
+        if (!fo.scanned || now - fo.scannedMs >= 60000) { scan_(fo, now); } // (what other processes did)
+        if (s.maxAge_ > 0) {
+            auto oldest = std::filesystem::file_time_type::clock::now() - std::chrono::milliseconds(s.maxAge_);
+            for (std::size_t i = 0; i < fo.known.size();) { if (fo.known[i].written < oldest && remove_(fo, i)) { continue; } ++i; }
+        }
+        if (s.quota_ > 0) {
+            std::uint64_t total = fo.f ? fo.written : 0;
+            for (auto const& k : fo.known) { total += k.size; }
+            for (std::size_t i = 0; i < fo.known.size() && total > s.quota_;) { std::uint64_t size = fo.known[i].size; if (remove_(fo, i)) { total -= size; continue; } ++i; }
+        }
+        if (s.freeDisk_ > 0) {
+            std::error_code ec;
+            auto space = std::filesystem::space(s.folder_, ec);
+            if (ec) { return; }
+            std::uint64_t available = space.available;
+            for (std::size_t i = 0; i < fo.known.size() && available < s.freeDisk_;) { std::uint64_t size = fo.known[i].size; if (remove_(fo, i)) { available += size; continue; } ++i; }
+            fo.diskFull = available < s.freeDisk_; // (nothing left to delete: it stops writing until there is room)
+        }
     }
 
     void startThread_() {

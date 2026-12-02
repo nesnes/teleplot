@@ -49,6 +49,9 @@ What a text file written by Teleplot does not hold, because the text protocol ha
 
 A device writes the 8 bytes once, then each packet it sends after its length.
 
+Binary files one after the other are read as one: the 8 bytes of the next file come where a length would, and cannot be one ("TPLT"
+read as a length is more than any packet). The segments a robot writes ([`storage.md`](storage.md)) open together this way.
+
 What Teleplot writes gives back exactly what was stored:
 
 - values that a float32 (or the integers of some sections) would round are written in `TELEM_DATA_FLOAT64` sections; the others in the section of their data type;
@@ -128,6 +131,9 @@ Measured on a million numbers (4 telemetries, Node): binary 10 MB, written in 45
 ## In the webapp
 
 - Export: when the telemetries exported link to files (not for CSV), a choice "Linked files": **One zip** (the default: the data file and the files in `session-1407.zip`, one file to share), **Beside** (the data file, then a button "Save ….files.zip": a click of its own, because a browser lets a click save one file and refuses a second download started by the same click, silently where nobody is asked), **Leave out** (the links only). A sentence under it says what the choice does; the recap names the file(s) Save gives. The message after saving says which linked files could not be gathered.
+- Import: several binary files chosen or dropped together (or a folder dropped: the files in it and in its folders) are one, in the
+  order of their names: one receipt, one entry of the session (the segments a robot wrote, [`storage.md`](storage.md)). Other files
+  get a receipt each, after it.
 - Import: a `.zip` (dropped, or chosen) that holds a data file goes through the same receipt as that data file, with a row "Linked files"; Open takes the files of the links first, then the data. A zip of files only (saved beside, or made by hand) is taken at once: the files of the session list it, with how many links still cannot be loaded.
 
 

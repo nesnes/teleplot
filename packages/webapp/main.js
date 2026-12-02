@@ -193,8 +193,11 @@ var app = Vue.createApp({
         this._onFileDrop = (event)=>{
             if (!event.dataTransfer || !event.dataTransfer.files || !event.dataTransfer.files.length) return;
             event.preventDefault();
-            this.ctx.droppedFiles = Vue.markRaw(Array.from(event.dataTransfer.files));
-            this.ctx.exportOpen = true;
+            filesOfDrop(event.dataTransfer).then((files)=>{
+                if (!files.length) return;
+                this.ctx.droppedFiles = Vue.markRaw(files);
+                this.ctx.exportOpen = true;
+            });
         };
         window.addEventListener("dragover", this._onFileDragOver);
         window.addEventListener("drop", this._onFileDrop);
@@ -269,6 +272,21 @@ app.mount("#app")
 
 // Copy a text. navigator.clipboard only exists on secure pages (https or localhost): a phone that opens the page of a computer at its
 // address on the network (http://192.168.x.x) has the older way only, a selected field and the copy command.
+// The files of a drop, with those of the folders dropped (a folder of segments a robot wrote, doc/storage.md), hidden files apart
+async function filesOfDrop(dataTransfer) {
+    const entries = Array.from(dataTransfer.items || []).map((item) => item.webkitGetAsEntry && item.webkitGetAsEntry()).filter(Boolean); // (now: a drop is gone after an await)
+    if (!entries.some((entry) => entry.isDirectory)) return Array.from(dataTransfer.files);
+    const files = [];
+    const walk = async (entry) => {
+        if (entry.name.startsWith(".")) return;
+        if (entry.isFile) { files.push(await new Promise((resolve, reject) => entry.file(resolve, reject))); return; }
+        const reader = entry.createReader();
+        for (let batch; (batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject))).length;) for (const child of batch) await walk(child);
+    };
+    for (const entry of entries) await walk(entry);
+    return files;
+}
+
 function copyText(text) {
     if (teleplotHost.copyText) return Promise.resolve(teleplotHost.copyText(text));
     if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => {});

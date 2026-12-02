@@ -56,6 +56,8 @@ The same as in the other languages ([clients/README.md](../README.md#examples)),
 | `23_dashboard` | choosing where values go (a dashboard) |
 | `24_stats` | how the client is doing, in the page |
 | `25_graphs` | a state machine and a behavior tree: their structure, where they are, the results of a tick |
+| `26_moments` | moments: cycles to step through, replay and export |
+| `27_storage` | storing on the robot: files in segments, deleted when old, written when something happens |
 | `30_threads` | a sending thread, a loop that never waits, a lane per thread |
 | `31_long_action` | an action that answers later |
 | `32_text_protocol` | the same as text lines (a terminal, a pipe) |
@@ -75,6 +77,9 @@ The same as in the other languages ([clients/README.md](../README.md#examples)),
 - **Threads**: one lock, never held while your code runs; `sendFrom=Teleplot.Thread` sends from a thread of its own; `nonBlocking()`
   never waits. Thread priority and CPUs are set on Linux only (Python cannot set them elsewhere without native code: what is asked is
   refused and counted, the default does nothing).
+- **Files on a robot nobody watches** ([doc/storage.md](../../doc/storage.md)): `Teleplot.File(folder)` in segments, deleted when old,
+  or written only on `tp.trigger(reason)`; any output takes labels (`take`, `skip`). A thread of their own writes them (binary
+  protocol only).
 - **The end**: `Teleplot.instance()` sends what is queued when the program exits; another client does on `close()`, or at the end
   of `with Teleplot(...) as tp:`.
 - **Speed**: about the cost of Python itself per sample; for heavy loads (many telemetries at kHz), the C++ client.

@@ -21,7 +21,9 @@ function read(name) {
     return { U, problems };
 }
 
-testExamples(test, names, read, {}, {
+testExamples(test, names, read, {
+    27: 'no files to name on a Print, nor the memory for a trigger (doc/storage.md "Not in this spec"): 22_Recording writes one file',
+}, {
     '30_WiFiUDP': { rssi: 'number', wave: 'number' },
     '31_SmallBoards': { a: 'number', c: 'number', 'teleplot.tooBig': 'number', 'teleplot.samples': 'number' },
 });

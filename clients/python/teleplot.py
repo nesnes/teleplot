@@ -15,12 +15,14 @@ Protocols: binary (doc/binaryProtocol.md, the default) or text (doc/textProtocol
 import atexit
 import base64
 import collections
+import copy
 import datetime
 import io
 import math
 import numbers
 import os
 import re
+import shutil
 import socket
 import struct
 import sys
@@ -115,7 +117,8 @@ class Teleplot:
     Number3D = collections.namedtuple("Number3D", "x y z")
     Pose2D = collections.namedtuple("Pose2D", "x y yaw")
     Rgb = collections.namedtuple("Rgb", "r g b")
-    Stats = collections.namedtuple("Stats", "packets bytes samples dropped tooBig sendErrors wrongThread priorityRefused")
+    Stats = collections.namedtuple("Stats", "packets bytes samples dropped tooBig sendErrors wrongThread priorityRefused fileBytes filesWritten "
+                                            "filesDeleted fileDropped")
 
     class Time:
         """A time: nanoseconds (since 1970, or since what the clock counts from)"""
@@ -214,6 +217,82 @@ class Teleplot:
         def __eq__(self, other):
             return isinstance(other, Teleplot.ThreadAffinity) and (self.kind, self.list) == (other.kind, other.list)
 
+    # ---------------------------------------------------------------- outputs (doc/storage.md)
+    NoLabel = ""  # the label of a telemetry that has none
+
+    class _Selection:
+        """Which telemetries an output takes, by their label: take("camera", Teleplot.ms(200)) (the first take that matches gives the
+        interval), skip("camera"); "*" stands for any characters. None: everything."""
+
+        def take(self, labelPattern, interval=0):
+            self._rules.append((str(labelPattern), int(round(_seconds(interval) * 1e9)), False))
+            return self
+
+        def skip(self, labelPattern):
+            self._rules.append((str(labelPattern), 0, True))
+            return self
+
+    class Udp(_Selection):
+        def __init__(self, host, port=47269):
+            self._host, self._port, self._rules = host, int(port), []
+
+    class Output(_Selection):
+        def __init__(self, fn):
+            self._fn, self._rules = fn, []
+
+    class File(_Selection):
+        """Files in a folder, named by Teleplot: in segments, deleted by a policy, or written when triggered (doc/storage.md)"""
+
+        def __init__(self, folder):
+            self._folder, self._rules = os.fspath(folder), []
+            self._prefix, self._date, self._trigger = "", True, False
+            self._split_every, self._split_at, self._quota, self._max_age, self._free_disk = 0, 0, 0, 0, 0
+            self._before, self._after, self._max_memory = 60000, 30000, 64000000
+
+        def prefix(self, v):  # default: the client name
+            self._prefix = str(v)
+            return self
+
+        def date(self, v=True):  # the start date (UTC) in the names
+            self._date = bool(v)
+            return self
+
+        def splitEvery(self, v):  # a new file after this long (seconds, Teleplot.minutes(10)...)
+            self._split_every = int(_seconds(v) * 1000)
+            return self
+
+        def splitAt(self, size):  # or at this size (bytes: Teleplot.MB(64))
+            self._split_at = int(size)
+            return self
+
+        def quota(self, size):  # deletion: the oldest files beyond this
+            self._quota = int(size)
+            return self
+
+        def maxAge(self, v):  # files last written longer ago
+            self._max_age = int(_seconds(v) * 1000)
+            return self
+
+        def freeDisk(self, size):  # and this much left on the disk
+            self._free_disk = int(size)
+            return self
+
+        def onTrigger(self, v=True):  # written only when trigger() is called
+            self._trigger = bool(v)
+            return self
+
+        def before(self, v):  # kept in memory, written when triggered
+            self._before = int(_seconds(v) * 1000)
+            return self
+
+        def after(self, v):  # written after the trigger
+            self._after = int(_seconds(v) * 1000)
+            return self
+
+        def maxMemory(self, size):  # the memory the trigger may use
+            self._max_memory = int(size)
+            return self
+
     # ---------------------------------------------------------------- static functions (as in C++)
     @staticmethod
     def ns(v):
@@ -230,6 +309,30 @@ class Teleplot:
     @staticmethod
     def now():
         return Teleplot.Time(time.time_ns())
+
+    @staticmethod
+    def minutes(v):
+        return Teleplot.Time(round(v * 60e9))
+
+    @staticmethod
+    def hours(v):
+        return Teleplot.Time(round(v * 3600e9))
+
+    @staticmethod
+    def days(v):
+        return Teleplot.Time(round(v * 86400e9))
+
+    @staticmethod
+    def kB(v):  # sizes, in powers of 1000 (as disks are sold)
+        return int(v * 1e3)
+
+    @staticmethod
+    def MB(v):
+        return int(v * 1e6)
+
+    @staticmethod
+    def GB(v):
+        return int(v * 1e9)
 
     @staticmethod
     def deg(degrees):
@@ -287,14 +390,24 @@ class Teleplot:
         self._last_flush_ms = 0
         self._clock = None
         self._enabled = os.environ.get("TELEPLOT_DISABLE", "") in ("", "0")
-        self._stats = dict(packets=0, bytes=0, samples=0, dropped=0, tooBig=0, sendErrors=0, wrongThread=0, priorityRefused=0)
+        self._stats = dict(packets=0, bytes=0, samples=0, dropped=0, tooBig=0, sendErrors=0, wrongThread=0, priorityRefused=0, fileBytes=0,
+                           filesWritten=0, filesDeleted=0, fileDropped=0)
         self._stats_every, self._stats_at, self._stats_before = 0.0, 0, None
-        self._sockets, self._files, self._functions = [], [], []
+        self._sockets, self._functions = [], []
+        self._routes, self._pieces, self._routing, self._keep_last = [], [], False, False
+        self._file_outs = []                   # files: the sending side queues, a thread of their own writes (doc/storage.md)
+        self._files_lock = threading.Lock()
+        self._files_wake = threading.Condition(self._files_lock)
+        self._files_thread, self._files_stop = None, False
+        self._done = []                        # callbacks of triggers, run in poll() / flush()
+        self._file_stats = dict(fileBytes=0, filesWritten=0, filesDeleted=0, fileDropped=0, fileErrors=0)  # (the files thread)
+        self._file_bytes_before = 0
         self._thread, self._thread_stop, self._thread_wake = None, False, threading.Condition(self._thread_lock)
         self._thread_generation, self._reference = 0, None
         self._extensions = {}
         self._closed = False
         self._options = {}
+        self.filesHook = None  # (tests: called at each pass of the files thread, which it may block)
         self.setOptions(**options)
 
     def __enter__(self):
@@ -308,6 +421,7 @@ class Teleplot:
         if unknown:
             raise TeleplotError("unknown option(s): %s" % ", ".join(sorted(unknown)))
         self._stop_thread()
+        self._stop_files()
         with self._send_lock, self._lock:
             self._close_outputs()
             o = dict(Teleplot._DEFAULTS)
@@ -335,6 +449,7 @@ class Teleplot:
             self._thread_generation += 1
         if o["sendFrom"] == Teleplot.Thread:
             self._start_thread()
+        self._start_files()
 
     def options(self):
         return dict(self._options)
@@ -348,8 +463,10 @@ class Teleplot:
             extension.close()
         self._stop_thread()
         self.flush()
+        self._stop_files()  # (what is queued is written, the files are closed)
         with self._send_lock:
             self._close_outputs()
+        self._run_done()
         self._closed = True
 
     def enable(self):
@@ -481,7 +598,7 @@ class Teleplot:
             return
         received = []
         with self._send_lock:
-            for s, _ in self._sockets:
+            for s, _, _ in self._sockets:
                 while True:
                     try:
                         received.append(s.recv(65536))
@@ -563,12 +680,32 @@ class Teleplot:
                 return p._written(numbers_, _unescape(value), self._entries[p._index].id)
 
     def flush(self):
-        """Sends what is queued now"""
+        """Sends what is queued now (and runs the callbacks of the files written on a trigger, see trigger())"""
         self._flush(False)
+        self._run_done()
+
+    def trigger(self, reason, done=None):
+        """Writes the files with onTrigger() (doc/storage.md): what they kept in memory (before), then what comes until after. The
+        reason is a log sample of "teleplot.trigger" and is in the names of the files. done(path) is called in poll() / flush() once a
+        file that holds this trigger is complete (once per file). Costs a flag: the files thread does the work."""
+        if not self._enabled:
+            return
+        self.log("teleplot.trigger", str(reason))
+        now = _steady_ms()
+        with self._files_lock:
+            outs = [fo for fo in self._file_outs if fo.spec._trigger and not fo.plain]
+            for fo in outs:
+                fo.queue.append(_FileItem(_FileItem.TRIGGER, now, None, str(reason), done))
+            if outs:
+                self._files_wake.notify()
 
     def stats(self):
         with self._lock:
-            return Teleplot.Stats(**self._stats)
+            stats = dict(self._stats)
+        files = dict(self._file_stats)
+        stats["sendErrors"] += files.pop("fileErrors")
+        stats.update(files)
+        return Teleplot.Stats(**stats)
 
     def sendStats(self, every):
         """The stats as telemetries every "every" (Teleplot.ms(1000); 0: no more, the default)"""
@@ -607,6 +744,8 @@ class Teleplot:
             return
         entry.attrs[code] = value
         entry.dirty = True
+        if code in (A_LABEL, A_WRITE):
+            entry.route_gen += 1  # (outputs that choose decide again)
         if code == A_LOG:
             entry.log = bool(value)
         if code == A_STACK:
@@ -658,10 +797,11 @@ class Teleplot:
         self._after_sample(entry.non_blocking if entry.non_blocking is not None else self._options["nonBlocking"])
 
     # ---------------------------------------------------------------- binary
-    def _binary_sample(self, entry, kind, ns, values):  # (lock held) encoded now, queued
+    def _binary_sample(self, entry, kind, ns, values, push=None):  # (lock held) encoded now, queued (or given to push)
+        push = push or self._push
         if kind in _NUMERIC:
             if entry.precise:
-                self._push(entry, (S_FLOAT64 << 8) | kind, ns, struct.pack("<%dd" % len(values), *values))
+                push(entry, (S_FLOAT64 << 8) | kind, ns, struct.pack("<%dd" % len(values), *values))
                 return
             if kind == S_INTRINSICS:
                 payload = struct.pack("<HH4f", int(max(0, min(65535, values[0]))), int(max(0, min(65535, values[1]))), *values[2:])
@@ -669,20 +809,20 @@ class Teleplot:
                 payload = bytes(int(max(0, min(255, v))) for v in values)
             else:
                 payload = struct.pack("<%df" % len(values), *values)
-            self._push(entry, kind, ns, payload)
+            push(entry, kind, ns, payload)
         elif kind in (S_TEXT, S_COLOR_STR, S_SHAPE_TEXT):
             text = str(values[0]).encode()
             if len(text) > _MAX_TEXT:
                 self._stats["tooBig"] += 1
                 text = text[:_MAX_TEXT]
-            self._push(entry, kind, ns, text.split(b"\0")[0] + b"\0")
+            push(entry, kind, ns, text.split(b"\0")[0] + b"\0")
         elif kind == S_TEXTURE:
-            self._push(entry, kind, ns, bytes([values[0]]) + _cstr(values[1]))
+            push(entry, kind, ns, bytes([values[0]]) + _cstr(values[1]))
         elif kind in (S_ENUM, S_EDGES):  # a part of a structure: its items separated by line feeds
-            self._push(entry, kind, ns, _cstr(values[0]))
+            push(entry, kind, ns, _cstr(values[0]))
         elif kind == S_THRESHOLD:
             operator, value, name, color = values
-            self._push(entry, kind, ns, bytes([operator]) + struct.pack("<d", value) + _cstr(name) + _cstr(color))
+            push(entry, kind, ns, bytes([operator]) + struct.pack("<d", value) + _cstr(name) + _cstr(color))
         elif kind == S_IMAGE:
             image_type, data = values
             count = max(1, (len(data) + _PART_BYTES - 1) // _PART_BYTES)
@@ -691,7 +831,7 @@ class Teleplot:
                 return
             for part in range(count):
                 chunk = data[part * _PART_BYTES:(part + 1) * _PART_BYTES]
-                self._push(entry, kind, ns, struct.pack("<BHHH", image_type, part, count, len(chunk)) + bytes(chunk))
+                push(entry, kind, ns, struct.pack("<BHHH", image_type, part, count, len(chunk)) + bytes(chunk))
         elif kind == S_CLOUD:
             points, intensities, colors = values
             flags = (1 if intensities is not None else 0) | (2 if colors is not None else 0)
@@ -706,11 +846,13 @@ class Teleplot:
                         chunk += struct.pack("<f", intensities[i])
                     if colors is not None:
                         chunk += bytes(int(max(0, min(255, c))) for c in colors[i])
-                self._push(entry, kind, ns, bytes(chunk))
+                push(entry, kind, ns, bytes(chunk))
 
     def _push(self, entry, key, ns, payload):  # (lock held)
         entry.queues.setdefault(key, collections.deque()).append((ns, payload))
         self._queued += len(payload) + 8
+        if self._keep_last and (key & 0xFF) <= S_TEXT:  # numbers and texts: what is in force at the start of a file
+            entry.last[key] = [ns, payload, False, 0]  # (time, payload, sent, reference of its section)
         while self._queued > self._options["maxQueuedBytes"]:  # the oldest samples of the biggest queue go first
             biggest = None
             for e in self._entries:
@@ -760,20 +902,40 @@ class Teleplot:
             del self._dashboard_lines[other]
         self._dashboard_lines[path] = line
 
+    def _describe(self, e):  # what describes a telemetry: name first; codes in order, the newer ones (11 and up) last
+        items = [bytes([A_NAME]) + _cstr(e.name)]
+        for code in sorted(e.attrs):
+            if code < A_ARGS and code not in (A_NAME,):
+                items.append(bytes([code]) + self._attr_bytes(code, e.attrs[code]))
+        for arg in e.args:
+            items.append(bytes([A_ARGS]) + arg)
+        for code in sorted(e.attrs):
+            if code > A_ARGS:
+                items.append(bytes([code]) + self._attr_bytes(code, e.attrs[code]))
+        return items
+
     def _build_packet(self):  # (lock held) the next packet: client name, dashboards, descriptions, samples. None: nothing
         p = bytearray(struct.pack("<BBH", _MARKER, _VERSION, self._client_id))
         start, limit = len(p), _PACKET_SIZE - 2
         now = _steady_ms()
         every = self._options["describeInterval"] * 1000
+        pieces, routing, keep_last = self._pieces, self._routing, self._keep_last
+        pieces.clear()  # (where sections and samples are, for the outputs that choose: (kind, entry, key, at, size, ns))
         if now - self._name_sent_ms >= every:
+            at = len(p)
             p += bytes([S_CLIENT_NAME]) + _cstr(self._options["name"][:_MAX_NAME])
+            if routing:
+                pieces.append((_PIECE_ALWAYS, 0, 0, at, len(p) - at, 0))
             self._name_sent_ms = now
         if now - self._dashboards_sent_ms >= every:  # (the lines of the dashboards again, unless some still wait to be sent)
             if not self._dashboards:
                 self._dashboards.extend(self._dashboard_lines.values())
             self._dashboards_sent_ms = now
         while self._dashboards and len(self._dashboards[0].encode()) + 2 <= limit - len(p):
+            at = len(p)
             p += bytes([S_DASHBOARD]) + _cstr(self._dashboards.popleft())
+            if routing:
+                pieces.append((_PIECE_ALWAYS, 0, 0, at, len(p) - at, 0))
         full = False
         waiting = set()
         for i, e in enumerate(self._entries):
@@ -781,16 +943,8 @@ class Teleplot:
                 break
             if not e.dirty and now - e.attrs_sent_ms < every:
                 continue
-            if e.attr_cursor == 0:  # name first; codes in order: the newer ones (11 and up) last
-                e.items = [bytes([A_NAME]) + _cstr(e.name)]
-                for code in sorted(e.attrs):
-                    if code < A_ARGS and code not in (A_NAME,):
-                        e.items.append(bytes([code]) + self._attr_bytes(code, e.attrs[code]))
-                for arg in e.args:
-                    e.items.append(bytes([A_ARGS]) + arg)
-                for code in sorted(e.attrs):
-                    if code > A_ARGS:
-                        e.items.append(bytes([code]) + self._attr_bytes(code, e.attrs[code]))
+            if e.attr_cursor == 0:
+                e.items = self._describe(e)
                 for (kind, _), (ns, values, sent_ms) in list(e.latched.items()):  # sent once and not since: again, its own time
                     key = (S_FLOAT64 << 8) | kind if e.precise and kind in _NUMERIC else kind
                     if now - sent_ms >= every and not e.queues.get(key):
@@ -802,6 +956,7 @@ class Teleplot:
                         continue
                     full = True
                     break
+                at = len(p)
                 p += struct.pack("<BH", S_ATTR, e.id)
                 count_at = len(p)
                 p.append(0)
@@ -811,6 +966,8 @@ class Teleplot:
                     e.attr_cursor += 1
                     count += 1
                 p[count_at] = count
+                if routing:
+                    pieces.append((_PIECE_ATTR, i, 0, at, len(p) - at, 0))
             if e.attr_cursor >= len(e.items):
                 e.attr_cursor, e.dirty, e.attrs_sent_ms = 0, False, now
             else:
@@ -838,11 +995,15 @@ class Teleplot:
                         continue
                     full = True
                     break
+                head_at = len(p)
                 p += struct.pack("<BHQ", S_FLOAT64 if f64 else key, e.id, max(0, reference))
                 count_at = len(p)
                 p.append(0)
                 if f64:
                     p.append(key & 0xFF)
+                if routing:
+                    pieces.append((_PIECE_HEAD, i, key, head_at, len(p) - head_at, 0))
+                last = e.last.get(key) if keep_last else None
                 count = 0
                 while q and count < 255:
                     ns, payload = q[0]
@@ -852,7 +1013,12 @@ class Teleplot:
                     if limit - len(p) < 4 + len(payload):
                         full = True
                         break
+                    at = len(p)
                     p += struct.pack("<I", diff) + payload
+                    if routing:
+                        pieces.append((_PIECE_SAMPLE, i, key, at, len(p) - at, ns))
+                    if last is not None and last[0] == ns:  # (sent: a file starts with it as sent, read back at the very same time)
+                        last[2], last[3] = True, reference
                     q.popleft()
                     self._queued -= len(payload) + 8
                     count += 1
@@ -1155,6 +1321,7 @@ class Teleplot:
             self._last_flush_ms = _steady_ms()
             if not try_only:
                 self._stats_due()
+                self._file_headers()
             packets, limit = 0, None
             while True:
                 if not self._lock.acquire(blocking=not try_only):
@@ -1170,13 +1337,14 @@ class Teleplot:
                             limit = 2 + len(self._entries) + self._queued // 256
                         packets += 1
                         data = self._build_packet() if packets <= limit else None
+                        if data and self._routing:
+                            for r in self._routes:
+                                r.out = self._filter(r, data)
                 finally:
                     self._lock.release()
                 if not data:
                     break
-                self._send(data)
-            for f in self._files:
-                f.flush()
+                self._deliver(data)
         finally:
             _in_send.value = False
             self._send_lock.release()
@@ -1191,26 +1359,56 @@ class Teleplot:
             out += line
         return bytes(out)
 
-    def _send(self, data):  # (send lock held)
+    def _send(self, data):  # (send lock held) an answer to a call: to the outputs that are not files, whatever they take
         if not self._text:
-            checksum = sum(data) & 0xFFFF
-            data = data + struct.pack("<H", checksum)
+            data = _seal(data)
         errors = 0
-        for s, address in self._sockets:
+        for s, address, _ in self._sockets:
             try:
                 s.sendto(data, address)
             except OSError:
                 errors += 1
-        for f in self._files:
-            try:
-                f.write(data if self._text else struct.pack("<I", len(data)) + data)
-            except OSError:
-                errors += 1
-        for fn in self._functions:
+        for fn, _ in self._functions:
             fn(data)
         with self._lock:
             self._stats["packets"] += 1
             self._stats["bytes"] += len(data)
+            self._stats["sendErrors"] += errors
+
+    def _deliver(self, data):  # (send lock held) a packet built, and what each route takes of it, to every output
+        packet = data if self._text else _seal(data)
+        sealed = [_seal(r.out) if r.out else None for r in self._routes]
+        errors = 0
+        for s, address, route in self._sockets:
+            out = packet if route is None else sealed[route]
+            if out:
+                try:
+                    s.sendto(out, address)  # (non-blocking: a packet the system does not take is dropped, never waited for)
+                except OSError:
+                    errors += 1
+        for fn, route in self._functions:
+            out = packet if route is None else sealed[route]
+            if out:
+                fn(out)
+        if self._file_outs:
+            now, wake = _steady_ms(), False
+            with self._files_lock:
+                for fo in self._file_outs:
+                    out = packet if fo.route is None else sealed[fo.route]
+                    if not out:
+                        continue
+                    if fo.queued_bytes + len(out) > self._options["maxQueuedBytes"]:  # (never waits for the disk)
+                        self._file_stats["fileDropped"] += len(out)
+                        continue
+                    fo.queue.append(_FileItem(_FileItem.PACKET, now, out))
+                    fo.queued_bytes += len(out)
+                    fo.sent_bytes += len(out)
+                    wake = wake or fo.queued_bytes >= 65536
+                if wake:
+                    self._files_wake.notify()
+        with self._lock:
+            self._stats["packets"] += 1
+            self._stats["bytes"] += len(packet)
             self._stats["sendErrors"] += errors
 
     def _stats_due(self):
@@ -1231,6 +1429,15 @@ class Teleplot:
                                 ("teleplot.wrongThread", "wrongThread", "Samples of a oneThread() stack from another thread, since the start"),
                                 ("teleplot.priorityRefused", "priorityRefused", "Priorities or CPUs the system refused to a thread of Teleplot, since the start")):
             self.telemetry(name).label("teleplot problems").desc(desc).update(after[key])
+        if self._file_outs:
+            files = self.stats()._asdict()
+            self.telemetry("teleplot.fileBytes").unit("B/s").label("teleplot files").desc("Bytes written to files per second").update(
+                (files["fileBytes"] - self._file_bytes_before) / seconds)
+            self._file_bytes_before = files["fileBytes"]
+            for name, key, unit, desc in (("teleplot.filesWritten", "filesWritten", "", "Files written, since the start"),
+                                          ("teleplot.filesDeleted", "filesDeleted", "", "Files deleted (quota, maxAge, freeDisk), since the start"),
+                                          ("teleplot.fileDropped", "fileDropped", "B", "Bytes left out of files (queue full, disk full, maxMemory of a trigger), since the start")):
+                self.telemetry(name).unit(unit).label("teleplot files").desc(desc).update(files[key])
 
     def _open_outputs(self):
         o = self._options
@@ -1238,7 +1445,23 @@ class Teleplot:
         udp = o["udp"]
         if udp is None and o["file"] is None and o["output"] is None:
             udp = ("127.0.0.1", 47269)
-        for host, port in ([udp] if isinstance(udp, tuple) else list(udp or [])):
+        udps = [udp] if isinstance(udp, (tuple, Teleplot.Udp)) else list(udp or [])
+        files = [o["file"]] if isinstance(o["file"], (str, os.PathLike, Teleplot.File)) else list(o["file"] or [])
+        outputs = [o["output"]] if callable(o["output"]) or isinstance(o["output"], Teleplot.Output) else list(o["output"] or [])
+        if self._text and any(isinstance(x, Teleplot.File) or getattr(x, "_rules", None) for x in udps + files + outputs):
+            raise TeleplotError("File(folder), take() and skip(): binary protocol only (files are binary)")
+
+        def route(rules, commands):  # outputs that choose share a route when they choose the same (files apart: commands go to the others)
+            if not rules:
+                return None
+            for i, r in enumerate(self._routes):
+                if r.rules == rules and r.commands == commands:
+                    return i
+            self._routes.append(_Route(list(rules), commands))
+            return len(self._routes) - 1
+
+        for u in udps:
+            host, port = (u._host, u._port) if isinstance(u, Teleplot.Udp) else u
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.bind(("", 0))  # one socket to send and to receive: the server answers where the packets come from
             s.setblocking(False)
@@ -1246,20 +1469,27 @@ class Teleplot:
                 host = socket.gethostbyname(host)  # a name (teleplot.fr): resolved once, not at every send
             except OSError:
                 pass  # (sendto tries again, and counts its errors)
-            self._sockets.append((s, (host, port)))
-        for path in ([o["file"]] if isinstance(o["file"], (str, os.PathLike)) else list(o["file"] or [])):
-            f = open(path, "wb")
-            if not self._text:
-                f.write(_FILE_MAGIC)
-            self._files.append(f)
-        self._functions = [o["output"]] if callable(o["output"]) else list(o["output"] or [])
+            self._sockets.append((s, (host, port), route(getattr(u, "_rules", []), True)))
+        for f in files:
+            if isinstance(f, Teleplot.File):
+                spec = copy.copy(f)
+                spec._prefix = _safe_name(spec._prefix or o["name"])
+                fo = _FileOut(spec, False, self._text)
+                fo.route = route(spec._rules, False)
+                self._keep_last = True
+            else:
+                fo = _FileOut(Teleplot.File(f), True, self._text)  # one file at a path, written for ever
+            self._file_outs.append(fo)
+        self._functions = [(fn._fn, route(fn._rules, True)) if isinstance(fn, Teleplot.Output) else (fn, None) for fn in outputs]
+        self._routing = bool(self._routes)
 
     def _close_outputs(self):
-        for s, _ in self._sockets:
+        for s, _, _ in self._sockets:
             s.close()
-        for f in self._files:
-            f.close()
-        self._sockets, self._files, self._functions = [], [], []
+        self._sockets, self._functions, self._routes = [], [], []
+        self._routing = self._keep_last = False
+        with self._files_lock:
+            self._file_outs = []
 
     def _start_thread(self):
         self._thread_stop = False
@@ -1300,15 +1530,552 @@ class Teleplot:
             e = self._extensions[cls] = cls(self)
         return e
 
+    # ---------------------------------------------------------------- routes (doc/storage.md "Choosing telemetries")
+    def _decide(self, route, index):  # (lock held) does a route take an entry, and at which interval: decided once per label
+        e = self._entries[index]
+        d = route.decisions.get(index)
+        if d is not None and d[0] == e.route_gen:
+            return d
+        if route.commands and A_WRITE in e.attrs:  # (the page cannot command what it does not see)
+            d = (e.route_gen, True, 0)
+        else:
+            label = str(e.attrs.get(A_LABEL, ""))
+            takes, d = False, None
+            if any(skip and _glob(pattern, label) for pattern, _, skip in route.rules):
+                d = (e.route_gen, False, 0)
+            for pattern, interval, skip in route.rules:
+                if d is not None or skip:
+                    continue
+                takes = True
+                if _glob(pattern, label):  # (the first take that matches)
+                    d = (e.route_gen, True, interval)
+            if d is None:
+                d = (e.route_gen, not takes, 0)
+        route.decisions[index] = d
+        return d
+
+    def _allow(self, route, index, key, ns, interval):  # an interval leaves out numbers, poses, pictures, clouds (not a line); never texts
+        if interval <= 0:
+            return True
+        kind = key & 0xFF
+        e = self._entries[index]
+        if kind == S_CLOUD:
+            if e.shape_type in (5, 6):
+                return True
+        elif kind not in (S_NUMBER, S_NUMBER_2D, S_NUMBER_3D, S_IMAGE, S_POSITION, S_ROTATION, S_QUATERNION):
+            return True
+        last = route.last_ns.get((index, key))
+        if last is None or ns == last:  # (the parts of a picture or a cloud have its time)
+            route.last_ns[(index, key)] = ns
+            return True
+        if ns - last < interval:
+            return False
+        route.last_ns[(index, key)] = ns
+        return True
+
+    def _filter(self, route, packet):  # (lock held) what a route takes of the packet built, from its pieces. None: nothing
+        out = bytearray(packet[:4])
+        head, count, interval = None, 0, 0
+        for kind, index, key, at, size, ns in self._pieces:
+            if kind == _PIECE_SAMPLE:
+                if head is not None and self._allow(route, index, key, ns, interval):
+                    out += packet[at:at + size]
+                    count += 1
+                continue
+            if head is not None:
+                if count:
+                    out[head + 11] = count  # (TYPE ID REFERENCE COUNT)
+                else:
+                    del out[head:]
+                head = None
+            if kind == _PIECE_ALWAYS:
+                out += packet[at:at + size]
+            elif kind == _PIECE_ATTR:
+                if self._decide(route, index)[1]:
+                    out += packet[at:at + size]
+            else:
+                _, take, interval = self._decide(route, index)
+                if take:
+                    head, count = len(out), 0
+                    out += packet[at:at + size]
+        if head is not None:
+            if count:
+                out[head + 11] = count
+            else:
+                del out[head:]
+        return bytes(out) if len(out) > 4 else None
+
+    # ---------------------------------------------------------------- files (doc/storage.md)
+    def _file_headers(self):  # (send lock held) a file output that starts a file (segments) or a checkpoint (a trigger) gets what is in force
+        if not self._file_outs:
+            return
+        now = _steady_ms()
+        for fo in self._file_outs:
+            s = fo.spec
+            if fo.plain:
+                continue
+            due = not fo.started or fo.split_wanted
+            if s._trigger:
+                due = due or now - fo.start_ms >= max(1000, s._before // 4)
+            else:
+                due = due or (s._split_every > 0 and now - fo.start_ms >= s._split_every) or (s._split_at > 0 and fo.sent_bytes >= s._split_at)
+            if not due:
+                continue
+            with self._lock:
+                if fo.started and not s._trigger and self._queued == 0:  # (a new file when there is something to write in it)
+                    continue
+                packets = self._header(fo)
+            fo.started, fo.split_wanted, fo.start_ms, fo.sent_bytes = True, False, now, 0
+            with self._files_lock:  # (never left out: a file needs its start)
+                fo.queue.append(_FileItem(_FileItem.CHECKPOINT if s._trigger else _FileItem.NEW_FILE, now))
+                for packet in packets:
+                    fo.queue.append(_FileItem(_FileItem.PACKET, now, packet))
+                    fo.queued_bytes += len(packet)
+                self._files_wake.notify()
+
+    def _header(self, fo):  # (lock held) the client name, the dashboard lines, the descriptions, what was sent once, the latest of each stream
+        packets, limit = [], _PACKET_SIZE - 2
+        p = bytearray(struct.pack("<BBH", _MARKER, _VERSION, self._client_id))
+
+        def finish():
+            nonlocal p
+            if len(p) > 4:
+                packets.append(_seal(bytes(p)))
+            p = bytearray(p[:4])
+
+        def room(n):
+            if len(p) + n > limit:
+                finish()
+
+        def sample(e, key, reference, ns, payload):
+            f64 = (key >> 8) == S_FLOAT64
+            room(17 + len(payload))
+            p.extend(struct.pack("<BHQB", S_FLOAT64 if f64 else key, e.id, max(0, reference), 1))
+            if f64:
+                p.append(key & 0xFF)
+            p.extend(struct.pack("<I", ns - reference) + payload)
+
+        name = _cstr(self._options["name"][:_MAX_NAME])
+        room(len(name) + 1)
+        p.extend(bytes([S_CLIENT_NAME]) + name)
+        for line in self._dashboard_lines.values():
+            data = _cstr(line)
+            room(len(data) + 1)
+            p.extend(bytes([S_DASHBOARD]) + data)
+        route = None if fo.route is None else self._routes[fo.route]
+        for i, e in enumerate(self._entries):
+            if route is not None and not self._decide(route, i)[1]:
+                continue
+            items, at = self._describe(e), 0
+            while at < len(items):
+                if len(p) + 4 + len(items[at]) > limit:
+                    if len(p) > 4:
+                        finish()
+                    else:
+                        at += 1  # (cannot fit even alone: skipped)
+                    continue
+                p.extend(struct.pack("<BH", S_ATTR, e.id))
+                count_at = len(p)
+                p.append(0)
+                count = 0
+                while at < len(items) and count < 255 and len(p) + len(items[at]) <= limit:
+                    p.extend(items[at])
+                    at += 1
+                    count += 1
+                p[count_at] = count
+            for (kind, _), (ns, values, _) in list(e.latched.items()):
+                encoded = []
+                self._binary_sample(e, kind, ns, values, lambda _e, key, ns_, payload: encoded.append((key, payload)))
+                for key, payload in encoded:
+                    sample(e, key, ns, ns, payload)
+            for key, (ns, payload, sent, reference) in e.last.items():
+                if sent:  # (as it was sent, read back at the very same time: the page keeps the repeat once; not sent yet: it comes after)
+                    sample(e, key, reference, ns, payload)
+        finish()
+        return packets
+
+    def _start_files(self):
+        if not self._file_outs:
+            return
+        self._files_stop = False
+
+        def run():
+            applied = None
+            while True:
+                with self._files_lock:
+                    if not self._files_stop:
+                        self._files_wake.wait(0.05)
+                    if self._files_stop:
+                        break
+                with self._thread_lock:
+                    apply = applied != self._thread_generation
+                    applied = self._thread_generation
+                    reference, priority, affinity = self._reference, self._priority, self._affinity
+                if apply and not reference.apply(priority, affinity):
+                    with self._lock:
+                        self._stats["priorityRefused"] += 1
+                self._files_pass(False)
+            self._files_pass(True)
+
+        self._files_thread = threading.Thread(target=run, name="teleplot files", daemon=True)
+        self._files_thread.start()
+
+    def _stop_files(self):
+        if self._files_thread is None:
+            return
+        with self._files_lock:
+            self._files_stop = True
+            self._files_wake.notify_all()
+        self._files_thread.join()
+        self._files_thread = None
+
+    def _run_done(self):
+        with self._files_lock:
+            done, self._done = self._done, []
+        for fn, path in done:
+            fn(path)
+
+    def _files_pass(self, final):  # what is queued, written; recordings that end, closed; old files, deleted. final: everything closed
+        if self.filesHook is not None:
+            self.filesHook()
+        now = _steady_ms()
+        with self._files_lock:
+            outs = list(self._file_outs)
+        for fo in outs:
+            with self._files_lock:
+                items, fo.queue, fo.queued_bytes = fo.queue, collections.deque(), 0
+            if fo.plain and fo.f is None and not fo.failed_ms:
+                self._open_next(fo, now)  # (created at the start, as before)
+            for item in items:
+                self._handle(fo, item, now)
+            if fo.spec._trigger and not fo.plain:
+                self._evict(fo, now)
+                if fo.recording and (now >= fo.until_ms or final):
+                    self._close_file(fo)
+                    fo.recording, fo.triggers = False, []
+            if fo.f is not None:
+                fo.f.flush()  # (given to the system at each pass; synced when the file closes)
+            if final:
+                self._close_file(fo)
+            elif not fo.plain:
+                self._retention(fo, now, False)
+
+    def _handle(self, fo, item, now):
+        s = fo.spec
+        if item.kind == _FileItem.NEW_FILE:
+            self._close_file(fo)
+            fo.reasons = ""
+            self._open_next(fo, now)
+        elif item.kind == _FileItem.CHECKPOINT:
+            self._buffer(fo, item)
+        elif item.kind == _FileItem.TRIGGER:
+            trigger = [item.reason, item.ms + s._after, item.done]
+            if fo.recording:  # (again: the same file goes on)
+                fo.triggers.append(trigger)
+                fo.until_ms = max(fo.until_ms, trigger[1])
+            else:
+                fo.triggers, fo.until_ms = [trigger], trigger[1]
+                fo.recording = self._record(fo, now, False)
+        elif s._trigger and not fo.plain:
+            self._buffer(fo, item)
+            if fo.recording:
+                self._write(fo, item.packet)
+                if (s._split_at and fo.written >= s._split_at) or (s._split_every and now - fo.opened_ms >= s._split_every) or (s._quota and fo.written > s._quota):
+                    self._close_file(fo)  # (it goes on in a new file, from the latest checkpoint: each file can be read alone)
+                    fo.triggers = [t for t in fo.triggers if t[1] > now]
+                    fo.recording = bool(fo.triggers) and self._record(fo, now, True)
+        else:
+            if fo.f is None:
+                self._open_next(fo, now)
+            self._write(fo, item.packet)
+            if s._quota and fo.written > s._quota and not fo.split_asked:  # (alone over the quota: a split)
+                fo.split_asked = fo.split_wanted = True
+
+    def _record(self, fo, now, latest):  # a file for the triggers it holds, and what the memory has, from its first checkpoint (or latest)
+        fo.reasons = _reasons_name(fo.triggers)
+        if not self._open_next(fo, now):
+            fo.triggers = []
+            return False
+        start = fo.checkpoints[-1] - fo.first_seq if latest and fo.checkpoints else 0
+        for i in range(start, len(fo.buffer)):
+            if fo.buffer[i].packet:
+                self._write(fo, fo.buffer[i].packet)
+        return True
+
+    def _buffer(self, fo, item):
+        if item.kind == _FileItem.CHECKPOINT:
+            fo.checkpoints.append(fo.next_seq)
+        fo.buffer_bytes += len(item.packet or b"")
+        fo.buffer.append(item)
+        fo.next_seq += 1
+
+    def _pop_buffer(self, fo):
+        if fo.checkpoints and fo.checkpoints[0] == fo.first_seq:
+            fo.checkpoints.popleft()
+        fo.buffer_bytes -= len(fo.buffer.popleft().packet or b"")
+        fo.first_seq += 1
+
+    def _evict(self, fo, now):  # the memory of a trigger: from the latest checkpoint at or before the start of its window, within maxMemory
+        start = now - fo.spec._before
+        while len(fo.checkpoints) >= 2 and fo.buffer[fo.checkpoints[1] - fo.first_seq].ms <= start:
+            following = fo.checkpoints[1]
+            while fo.first_seq < following:
+                self._pop_buffer(fo)
+        while fo.buffer_bytes > fo.spec._max_memory and fo.buffer:  # (the oldest go first: before is shorter, counted)
+            self._file_stats["fileDropped"] += len(fo.buffer[0].packet or b"")
+            self._pop_buffer(fo)
+        while fo.buffer and fo.buffer[0].kind != _FileItem.CHECKPOINT and (fo.checkpoints or fo.buffer[0].ms < start):
+            self._pop_buffer(fo)  # (before its first checkpoint, nothing a file can start from)
+
+    def _open_next(self, fo, now):  # a counter one more than any of its prefix, created exclusively (another process may write there too)
+        if fo.failed_ms and now - fo.failed_ms < 10000:  # (tried again every 10 s)
+            return False
+        try:
+            if fo.plain:
+                fo.path = fo.spec._folder
+                fo.f = open(fo.path, "wb")
+            else:
+                os.makedirs(fo.spec._folder, exist_ok=True)
+                if not fo.scanned:
+                    self._scan(fo, now)
+                date = time.strftime("%Y-%m-%d_%H-%M-%S_", time.gmtime()) if fo.spec._date else ""
+                for _ in range(1000):
+                    fo.counter += 1
+                    fo.file_counter = fo.counter
+                    fo.stem = "%s_%s%04d" % (fo.spec._prefix, date, fo.counter)
+                    fo.path = os.path.join(fo.spec._folder, fo.stem + ("_" + fo.reasons if fo.reasons else "") + ".teleplot")
+                    try:
+                        fo.f = open(fo.path, "xb")
+                        break
+                    except FileExistsError:
+                        continue
+        except OSError:
+            fo.f = None
+        if fo.f is None:
+            self._file_stats["fileErrors"] += 1
+            fo.failed_ms = max(1, now)
+            return False
+        fo.failed_ms = 0
+        if fcntl is not None and not fo.plain:
+            try:
+                fcntl.flock(fo.f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # (another process does not delete it while it is written)
+            except OSError:
+                self._file_stats["fileErrors"] += 1
+        fo.written, fo.opened_ms, fo.split_asked = 0, now, False
+        if not fo.text:
+            self._write(fo, None)
+        self._file_stats["filesWritten"] += 1
+        return True
+
+    def _write(self, fo, packet):  # (None: the magic of a file)
+        if fo.f is None or fo.disk_full:
+            self._file_stats["fileDropped"] += len(packet or b"")
+            return
+        data = _FILE_MAGIC if packet is None else packet if fo.text else struct.pack("<I", len(packet)) + packet
+        try:
+            fo.f.write(data)
+        except OSError:
+            self._file_stats["fileErrors"] += 1
+            return
+        fo.written += len(data)
+        self._file_stats["fileBytes"] += len(data)
+
+    def _close_file(self, fo):
+        if fo.f is None:
+            return
+        try:
+            fo.f.flush()
+            os.fsync(fo.f.fileno())
+            fo.f.close()
+        except OSError:
+            self._file_stats["fileErrors"] += 1
+        fo.f = None
+        if fo.plain:
+            return
+        if fo.spec._trigger:  # (the reasons that came while it was written: in its name now)
+            reasons = _reasons_name(fo.triggers)
+            if reasons != fo.reasons:
+                renamed = os.path.join(os.path.dirname(fo.path), fo.stem + "_" + reasons + ".teleplot")
+                try:
+                    os.rename(fo.path, renamed)
+                    fo.path, fo.reasons = renamed, reasons
+                except OSError:
+                    pass
+        try:
+            fo.known.append([fo.path, fo.file_counter, fo.written, os.stat(fo.path).st_mtime])
+        except OSError:
+            pass
+        with self._files_lock:
+            self._done.extend((t[2], fo.path) for t in fo.triggers if t[2] is not None)
+        self._retention(fo, _steady_ms(), True)
+
+    def _scan(self, fo, now):  # the files of this output (names of its own, starting as a Teleplot file); the highest counter of its prefix
+        fo.scanned, fo.scanned_ms, fo.known = True, now, []
+        try:
+            names = os.listdir(fo.spec._folder)
+        except OSError:
+            return
+        for name in names:
+            path = os.path.join(fo.spec._folder, name)
+            parsed = _parse_name(name, fo.spec)
+            if parsed is None or not os.path.isfile(path):
+                continue
+            counter, mine = parsed
+            fo.counter = max(fo.counter, counter)
+            if not mine or (fo.f is not None and path == fo.path):
+                continue
+            try:
+                with open(path, "rb") as f:
+                    if f.read(8) != _FILE_MAGIC:
+                        continue
+                stat = os.stat(path)
+            except OSError:
+                continue
+            fo.known.append([path, counter, stat.st_size, stat.st_mtime])
+        fo.known.sort(key=lambda k: k[1])
+
+    def _remove(self, fo, i):  # deletes a file of the list unless another process writes it (a lock; Windows: an open file cannot be)
+        path = fo.known[i][0]
+        removed = gone = False
+        fd = None
+        try:
+            if fcntl is not None:
+                fd = os.open(path, os.O_RDONLY)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.remove(path)
+            removed = True
+        except FileNotFoundError:
+            gone = True
+        except OSError:
+            pass
+        finally:
+            if fd is not None:
+                os.close(fd)
+        if removed:
+            self._file_stats["filesDeleted"] += 1
+        if removed or gone:
+            del fo.known[i]
+        return removed or gone
+
+    def _retention(self, fo, now, force):  # (off without quota, maxAge, freeDisk) the oldest of this output first, never the one written
+        s = fo.spec
+        if not (s._quota or s._max_age or s._free_disk):
+            return
+        if not force and now - fo.checked_ms < (1000 if fo.disk_full else 10000):
+            return
+        fo.checked_ms = now
+        if not fo.scanned or now - fo.scanned_ms >= 60000:
+            self._scan(fo, now)  # (what other processes did)
+        if s._max_age:
+            oldest, i = time.time() - s._max_age / 1000, 0
+            while i < len(fo.known):
+                if not (fo.known[i][3] < oldest and self._remove(fo, i)):
+                    i += 1
+        if s._quota:
+            total, i = (fo.written if fo.f is not None else 0) + sum(k[2] for k in fo.known), 0
+            while i < len(fo.known) and total > s._quota:
+                size = fo.known[i][2]
+                if self._remove(fo, i):
+                    total -= size
+                else:
+                    i += 1
+        if s._free_disk:
+            try:
+                available = shutil.disk_usage(s._folder).free
+            except OSError:
+                return
+            i = 0
+            while i < len(fo.known) and available < s._free_disk:
+                size = fo.known[i][2]
+                if self._remove(fo, i):
+                    available += size
+                else:
+                    i += 1
+            fo.disk_full = available < s._free_disk  # (nothing left to delete: it stops writing until there is room)
+
 
 _in_send = threading.local()
 _thread_names = threading.local()
+
+try:
+    import fcntl  # (POSIX: a lock on the file written, so that another process does not delete it)
+except ImportError:
+    fcntl = None
+_PIECE_ALWAYS, _PIECE_ATTR, _PIECE_HEAD, _PIECE_SAMPLE = 0, 1, 2, 3
+
+
+def _seal(packet):  # the checksum: the sum of the bytes before it, 16 bits
+    return bytes(packet) + struct.pack("<H", sum(packet) & 0xFFFF)
+
+
+def _glob(pattern, text):  # "*": any characters
+    return re.fullmatch(".*".join(re.escape(part) for part in pattern.split("*")), text, re.S) is not None
+
+
+def _safe_name(text):  # what is not a letter, a digit, "." or "-" becomes "-" ("_" separates the parts of a name)
+    return re.sub(r"[^A-Za-z0-9.-]", "-", str(text))
+
+
+def _reasons_name(triggers):  # distinct, in order, at most 3 and 64 characters, then "+2more"
+    reasons = []
+    for reason, _, _ in triggers:
+        r = _safe_name(reason or "trigger")
+        if r not in reasons:
+            reasons.append(r)
+    name, shown = "", 0
+    while shown < len(reasons) and shown < 3:
+        if shown and len(name) + 1 + len(reasons[shown]) > 64:
+            break
+        name += ("+" if shown else "") + reasons[shown][:64]
+        shown += 1
+    if shown < len(reasons):
+        name += "+%dmore" % (len(reasons) - shown)
+    return name
+
+
+def _parse_name(name, spec):  # prefix_[date_]counter[_reasons].teleplot: (its counter, whether this output writes such names), or None
+    m = re.fullmatch(re.escape(spec._prefix) + r"_(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_)?(\d{4,18})(_.+)?\.teleplot", name)
+    if m is None:
+        return None
+    return int(m.group(2)), (m.group(1) is not None) == spec._date and (m.group(3) is not None) == spec._trigger
+
+
+class _Route:  # what the outputs that choose (take / skip) get of each packet built; outputs with the same choice share one
+    __slots__ = ("rules", "commands", "decisions", "last_ns", "out")
+
+    def __init__(self, rules, commands):
+        self.rules, self.commands = rules, commands  # (commands: not a file, settings and actions always)
+        self.decisions, self.last_ns, self.out = {}, {}, None
+
+
+class _FileItem:
+    PACKET, NEW_FILE, CHECKPOINT, TRIGGER = range(4)
+    __slots__ = ("kind", "ms", "packet", "reason", "done")
+
+    def __init__(self, kind, ms, packet=None, reason="", done=None):
+        self.kind, self.ms, self.packet, self.reason, self.done = kind, ms, packet, reason, done  # (ms: steady clock, when queued)
+
+
+class _FileOut:  # a file output: the queue (files lock), the sending side (send lock), the files thread
+    def __init__(self, spec, plain, text):
+        self.spec, self.plain, self.text, self.route = spec, plain, text, None
+        self.queue, self.queued_bytes = collections.deque(), 0
+        self.started, self.start_ms, self.sent_bytes, self.split_wanted = False, 0, 0, False
+        self.f, self.path, self.stem, self.reasons = None, "", "", ""
+        self.written, self.counter, self.file_counter = 0, 0, 0
+        self.opened_ms = self.failed_ms = self.scanned_ms = 0
+        self.checked_ms = -10 ** 12  # (never: the steady clock may start near 0)
+        self.scanned = self.split_asked = self.disk_full = False
+        self.known = []  # its files: [path, counter, size, mtime], oldest first
+        self.buffer, self.checkpoints = collections.deque(), collections.deque()  # a trigger: what it keeps in memory, from a checkpoint
+        self.buffer_bytes = self.first_seq = self.next_seq = 0
+        self.recording, self.until_ms, self.triggers = False, 0, []  # (triggers: [reason, until_ms, done] the file being written holds)
 
 
 class _Entry:
     __slots__ = ("name", "id", "attrs", "args", "text_args", "items", "dirty", "attr_cursor", "attrs_sent_ms", "is_shape", "shape_type",
                  "log", "stack", "moment", "precise", "max_rate", "non_blocking", "one_thread", "owner", "stack_path", "queues", "latched", "structures", "last_stack_ns",
-                 "last_kept", "range")
+                 "last_kept", "range", "route_gen", "last")
 
     def __init__(self, name):
         self.name, self.id = name, 0
@@ -1320,6 +2087,7 @@ class _Entry:
         self.stack_path, self.queues, self.latched, self.last_kept = "", {}, {}, {}
         self.structures, self.last_stack_ns = {}, None  # (the structure sent last, by kind; the time of the last sample of its stack)
         self.range = [None, None]
+        self.route_gen, self.last = 1, {}  # (its label or commands changed: outputs choose again; the latest of each stream, for files)
 
 
 class _Reader:

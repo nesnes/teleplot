@@ -15,7 +15,7 @@ Back to the project: [README](../README.md).
 | [server.md](server.md) | The Teleplot server: options, who can connect, messages, slow pages |
 | [online.md](online.md) | teleplot.fr: the server's public mode (a UDP port per visitor, HTTPS), the droplet, the deploy by the CI |
 | [files.md](files.md) | Data files (text, binary, CSV): export, import, the Export and import panel |
-| [storage.md](storage.md) | Storing telemetry on the robot (spec, not built yet): files in segments, deletion, files written on a trigger, which telemetries each output takes |
+| [storage.md](storage.md) | Storing telemetry on the robot (C++ and Python clients): files in segments, deletion, files written on a trigger, which telemetries each output takes |
 | [reference.md](reference.md) | What every value does: telemetries, shapes, describing, commands, views and their options, dashboards, client calls, in every language (the Reference tab of the Help panel, generated) |
 
 ## What is displayed

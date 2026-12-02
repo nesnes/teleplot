@@ -241,6 +241,19 @@ tp.clock(rtcMillis);                         // a date (ms since 1970: RTC, NTP)
 What comes back (settings, calls) is read from the UDP sockets (full) or the `Stream` given to the constructor (micro), and from
 `handlePacket` / `handleLine`. A file gets what the server gets, timestamps included (full header: the ns of each sample).
 
+A robot nobody watches keeps its telemetry in files that do not grow for ever: in segments, with a deletion policy, written when
+something happens, and each output takes the labels it wants (full header; [`storage.md`](storage.md)):
+
+```cpp
+using namespace std::chrono_literals;
+Teleplot tp(Teleplot::Options()
+    .udp(Teleplot::Udp("127.0.0.1").take("camera", 500ms).take("*"))      // live: pictures twice per second
+    .file(Teleplot::File("logs").prefix("robot").splitEvery(10min).splitAt(Teleplot::MB(64))
+        .quota(Teleplot::GB(2)).maxAge(24h * 7).skip("camera"))
+    .file(Teleplot::File("logs/triggers").onTrigger().before(1min).after(30s).quota(Teleplot::GB(5))));
+tp.trigger("bumper", [](std::string const& path) { /* complete: upload it */ }); // called in poll() / flush()
+```
+
 ### 8. A microcontroller (microcontroller header)
 
 ```cpp
@@ -444,7 +457,7 @@ A source whose times are before 1973 (under 1e11 ms) is dated by the page from w
 | `answer(call, result)` | finish a call that returned `running()` | |
 | `handlePacket(data, size)` / `handleLine(text)` | what came back by another way | full / micro |
 | `sendStats(every)` / `statsInterval()` | the stats as telemetries every `every` (`Teleplot::ms(0)`: off, the default). Full: `teleplot.packets`, `.bytes`, `.samples` (per second) and `.queued` (bytes) labelled "teleplot sent"; `teleplot.dropped`, `.tooBig`, `.sendErrors`, `.wrongThread`, `.priorityRefused` (totals) labelled "teleplot problems"; `teleplot.images.encoded`, `.replaced` (per second), `.failed` labelled "teleplot images" with `TeleplotImage.h`. Micro: `teleplot.samples`, `.bytes`, `.tooBig`, `.dropped`, written directly (no table slot). They count themselves in what they report | ✓ |
-| `stats()` → `Stats` | `packets`, `bytes`, `samples`; `dropped` (queue full, lock busy), `tooBig` (cut texts), `sendErrors`, `wrongThread` | ✓ (fewer fields) |
+| `stats()` → `Stats` | `packets`, `bytes`, `samples`; `dropped` (queue full, lock busy), `tooBig` (cut texts), `sendErrors`, `wrongThread`; files: `fileBytes`, `filesWritten`, `filesDeleted`, `fileDropped` (bytes left out: queue full, disk full, memory of a trigger) | ✓ (fewer fields) |
 | `enable()` / `disable()`, `#define TELEPLOT_DISABLE` | off at run time / compiled out | ✓ |
 | `static ok([text])`, `error(why)`, `running()` → `Result` | answers | ✓ (`running` full) |
 | `static now()`, `ms(x)`, `us(x)`, `ns(x)` → `Time` | times; `now()` is the default clock: `system_clock` (full), `micros()` since boot (micro) | ✓ |
@@ -454,13 +467,18 @@ A source whose times are before 1973 (under 1e11 ms) is dated by the page from w
 | `extension<T>()` | the state of a companion header, kept by the Teleplot (full) | |
 | `clock(fn)` | where "now" comes from: full header default `system_clock` (a simulation or ROS time can replace it), microcontroller default the time since boot | ✓ |
 | `addOutput(Print&)` | another destination (micro) | micro |
+| `trigger(reason[, done])` | writes the files with `onTrigger()`: what they kept in memory, then until `after`; `done(path)` is called in `poll()` / `flush()` once a file is complete ([`storage.md`](storage.md)) | |
 | `Stack(tp, name, level)` | a level of a stack while it lives | ✓ |
 | `static threadName(name)` | the name of the calling thread, for the telemetries of its stacks | |
 
 ### `Teleplot::Options` (full header)
 
-Outputs, as many as wanted: `udp(host, port)` (none given: `udp("127.0.0.1", 47269)`; the host is an IPv4 address or a name, resolved once when the client starts: `udp("teleplot.fr", 23456)` for a session of teleplot.fr, see [online.md](online.md)), `file(path)` (binary data file, see
-[`files.md`](files.md)), `output(function<void(const std::byte*, size_t)>)`. Then `name("")` (client name; empty: the name of the program), `clientId(0)` (0: from the name),
+Outputs, as many as wanted: `udp(host, port)` (none given: `udp("127.0.0.1", 47269)`; the host is an IPv4 address or a name, resolved once when the client starts: `udp("teleplot.fr", 23456)` for a session of teleplot.fr, see [online.md](online.md)), `file(path)` (one binary data file, written for ever, see
+[`files.md`](files.md)), `output(function<void(const std::byte*, size_t)>)`; or as objects, for what [`storage.md`](storage.md) adds:
+`udp(Teleplot::Udp(host[, port]))`, `file(Teleplot::File(folder))` (files named by Teleplot: `prefix(text)`, `date(bool)`, `splitEvery(d)`,
+`splitAt(bytes)`, `quota(bytes)`, `maxAge(d)`, `freeDisk(bytes)`, `onTrigger()`, `before(d)`, `after(d)`, `maxMemory(bytes)`; sizes
+`Teleplot::kB`, `MB`, `GB`), `output(Teleplot::Output(fn))`, each with `take(labelPattern[, interval])` and `skip(labelPattern)`. Files are
+written by a thread of their own (`TELEPLOT_SINGLE_THREAD`: in `flush()`). Then `name("")` (client name; empty: the name of the program), `clientId(0)` (0: from the name),
 `flushInterval(ms 20)` (0: only on `flush()` / `poll()`), `sendFrom(Caller | Thread)`, `describeInterval(ms 5000)`,
 `publishInterval(ms 200)` (settings), `maxQueuedBytes(1 MB)` (beyond: the oldest samples go first, counted),
 `nonBlocking(false)` (the default of every telemetry), `threadPriority(...)` and `threadAffinity(...)` (see "Threads of Teleplot").
@@ -510,7 +528,8 @@ a text outside the choices is refused.
   `maxRate` per telemetry; `precise()` = float64 (section 36); `Teleplot::deg()`.
 - Stacks: `Teleplot::Stack` levels; the main thread keeps the name, other threads get `.thread` added, `oneThread()` opts out.
 - Time: one chain, one time; `at()` only first in a chain (checked by the compiler), describing after a sample is allowed.
-- Several outputs (UDP, file, function; micro: several `Print`).
+- Several outputs (UDP, file, function; micro: several `Print`); outputs named by their destination take labels, files in segments,
+  deletion, triggers: [`storage.md`](storage.md).
 - Microcontroller clock: `micros()` since boot, no protocol change; the page dates it on arrival (per-source option, on by default:
   [`sources.md`](sources.md) "Times since boot").
 

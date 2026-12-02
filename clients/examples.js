@@ -30,6 +30,7 @@ const COMMON = {
     24: ['stats', { 'teleplot.samples': 'number', 'teleplot.bytes': 'number' }],
     25: ['graphs', { mode: 'graph', bt: 'graph' }],
     26: ['moments', { cycle: 'moment' }],
+    27: ['storage', { temperature: 'number', 'teleplot.trigger': 'log' }],
 };
 
 function holds(U, telem, kind) {

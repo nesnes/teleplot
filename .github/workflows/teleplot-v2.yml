@@ -57,6 +57,7 @@ jobs:
           cmake --build build --config Release
           ./build/Release/teleplot_test_client.exe
           ./build/Release/teleplot_test_scenarios.exe build
+          ./build/Release/teleplot_test_storage.exe build/storage
           mkdir -p build/images
           ./build/Release/teleplot_test_image.exe build/images
           mkdir -p build/examples

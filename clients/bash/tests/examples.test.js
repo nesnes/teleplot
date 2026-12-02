@@ -21,4 +21,5 @@ testExamples(test, names, read, {
     16: NO_COMMANDS, 17: NO_COMMANDS, 18: NO_COMMANDS, 19: NO_COMMANDS,
     21: 'no library to give a clock to: a line carries its own time, or none (see 20_time_and_rate)',
     24: 'no library, so no statistics of one',
+    27: 'no library to keep files in segments or in memory (see 22_recording: one file)',
 }, {});
