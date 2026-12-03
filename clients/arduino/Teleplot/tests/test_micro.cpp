@@ -191,7 +191,9 @@ int main() {
         tp.clock([] { return Teleplot::ns(0); });
         tp.update("x", 1);
         CHECK("addOutput(): the same lines, without \">\"", Serial.written == ">x:0.000:1\n" && file.written == "x:0.000:1\n");
+        CHECK("isActive() while enabled", tp.isActive());
         tp.disable();
+        CHECK("isActive() false after disable()", !tp.isActive());
         tp.update("x", 2);
         CHECK("disable(): nothing", Serial.written == ">x:0.000:1\n");
     }

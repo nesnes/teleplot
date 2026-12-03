@@ -475,6 +475,8 @@ public:
 
     void enable() { enabled_ = true; }
     void disable() { enabled_ = false; }
+    // Whether samples are sent: enabled and not compiled out (TELEPLOT_DISABLE)
+    bool isActive() const { return active_(); }
 
     // Where "now" comes from: micros() since boot by default; a function that gives a date (RTC, NTP) for files read later
     void clock(Time (*fn)()) { clock_ = fn; }

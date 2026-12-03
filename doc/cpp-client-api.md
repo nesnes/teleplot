@@ -458,7 +458,7 @@ A source whose times are before 1973 (under 1e11 ms) is dated by the page from w
 | `handlePacket(data, size)` / `handleLine(text)` | what came back by another way | full / micro |
 | `sendStats(every)` / `statsInterval()` | the stats as telemetries every `every` (`Teleplot::ms(0)`: off, the default). Full: `teleplot.packets`, `.bytes`, `.samples` (per second) and `.queued` (bytes) labelled "teleplot sent"; `teleplot.dropped`, `.tooBig`, `.sendErrors`, `.wrongThread`, `.priorityRefused` (totals) labelled "teleplot problems"; `teleplot.images.encoded`, `.replaced` (per second), `.failed` labelled "teleplot images" with `TeleplotImage.h`. Micro: `teleplot.samples`, `.bytes`, `.tooBig`, `.dropped`, written directly (no table slot). They count themselves in what they report | ✓ |
 | `stats()` → `Stats` | `packets`, `bytes`, `samples`; `dropped` (queue full, lock busy), `tooBig` (cut texts), `sendErrors`, `wrongThread`; files: `fileBytes`, `filesWritten`, `filesDeleted`, `fileDropped` (bytes left out: queue full, disk full, memory of a trigger) | ✓ (fewer fields) |
-| `enable()` / `disable()`, `#define TELEPLOT_DISABLE` | off at run time / compiled out | ✓ |
+| `enable()` / `disable()` / `isActive()`, `#define TELEPLOT_DISABLE` | off at run time / compiled out; `isActive()`: whether samples are sent (false when compiled out) | ✓ |
 | `static ok([text])`, `error(why)`, `running()` → `Result` | answers | ✓ (`running` full) |
 | `static now()`, `ms(x)`, `us(x)`, `ns(x)` → `Time` | times; `now()` is the default clock: `system_clock` (full), `micros()` since boot (micro) | ✓ |
 | `static deg(degrees)` → radians | angles | ✓ |

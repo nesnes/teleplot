@@ -729,6 +729,8 @@ public:
 
     void enable() { enabled_ = true; }
     void disable() { enabled_ = false; }
+    // Whether samples are sent: enabled and not compiled out (TELEPLOT_DISABLE)
+    bool isActive() const { return active_(); }
 
     // Where "now" comes from (default: system_clock, ns since 1970). Set it before sending.
     void clock(std::function<Time()> fn) { clock_ = std::move(fn); }

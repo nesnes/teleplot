@@ -847,7 +847,7 @@ Where it sends.
 | another destination | — | —<br>Arduino: `tp.addOutput(file)` | — |  | A second Print (a file on an SD card): it gets the plain lines. |
 | the clock | — | `tp.clock(fn)` | `tp.clock(fn)` | system_clock / micros() | Where now comes from (a simulation or ROS time). Values: a function giving a Time; tp.currentTime() reads it. |
 | now | — | `tp.currentTime()`<br>Arduino: — | `tp.currentTime()` |  | Now, on the clock of this client. |
-| off | — | `tp.disable() / tp.enable()` | `tp.disable() / tp.enable()` | on | Off at run time; #define TELEPLOT_DISABLE compiles it out. |
+| off | — | `tp.disable() / tp.enable() / tp.isActive()` | `tp.disable() / tp.enable() / tp.isActive()` | on | Off at run time; #define TELEPLOT_DISABLE compiles it out. isActive() tells whether samples are sent. |
 | lines | `line\nline` | — | — |  | Several lines in one packet or one write, separated by a line break. A UDP packet should stay under about 1400 bytes. The clients pack lines by themselves. |
 | on a serial port | `>line` | — | — |  | Telemetry starts with >; any other line is a log line of the port. The Arduino library writes the > by itself. |
 

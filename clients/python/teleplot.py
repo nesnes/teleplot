@@ -475,6 +475,10 @@ class Teleplot:
     def disable(self):
         self._enabled = False
 
+    def isActive(self):
+        """Whether samples are sent: enabled (enable() / disable(), the environment variable TELEPLOT_DISABLE)"""
+        return self._enabled
+
     def clock(self, fn):
         """Where "now" comes from (default: time.time_ns()): fn gives a Teleplot.Time, seconds since 1970 or a datetime"""
         self._clock = fn

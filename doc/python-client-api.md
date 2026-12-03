@@ -229,7 +229,7 @@ options `flushInterval`, `describeInterval`, `publishInterval`) is a `Teleplot.T
 | Durations of storage | `std::chrono` (`10min`, `24h * 7`) | seconds, or `Teleplot.ms()`, `minutes()`, `hours()`, `days()` |
 | Pictures | `TeleplotImage.h`, its own encoders | `TeleplotImage` of the same file: JPEG by Pillow or OpenCV, PNG by `zlib` |
 | End | the destructor sends what is queued | `tp.close()` or `with Teleplot(...) as tp:`; `Teleplot.instance()` is flushed when the program exits |
-| `TELEPLOT_DISABLE` | compiled out | `tp.disable()`, or the environment variable `TELEPLOT_DISABLE=1` |
+| `TELEPLOT_DISABLE` | compiled out | `tp.disable()`, or the environment variable `TELEPLOT_DISABLE=1` (`tp.isActive()` tells) |
 | Not in Python | `extension<T>()`, `Scheduling` (for companion headers: `TeleplotImage` is in the same file), `TELEPLOT_SINGLE_THREAD` | |
 | Speed | 50 to 90 ns per sample (measured) | see "Speed" below (measured) |
 
@@ -273,7 +273,7 @@ of their own. Then `protocol=BINARY_PROTOCOL | TEXT_PROTOCOL`, `name=""` (empty:
 `dashboard(lines)`, `param(name, initial)` / `param(name, object, attribute)` → `Param`, `action(name[, handler])` → `Action`,
 `answer(call, result)`, `poll()`, `flush()`, `trigger(reason[, done])` (the files with `onTrigger()`; `done(path)` runs in `poll()` /
 `flush()`), `handlePacket(bytes)` / `handleLine(text)`, `stats()` → `Stats`, `sendStats(every)`,
-`statsInterval()`, `enable()`, `disable()`, `clock(fn)`, `currentTime()`, `threadPriority([p])`, `threadAffinity([a])`,
+`statsInterval()`, `enable()`, `disable()`, `isActive()`, `clock(fn)`, `currentTime()`, `threadPriority([p])`, `threadAffinity([a])`,
 `setOptions(**options)`, `options()`, `close()` (and `with Teleplot(...) as tp:`).
 
 Dashboard lines are sent again with the descriptions (every `describeInterval`), so that a page opened later gets them: the latest

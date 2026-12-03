@@ -148,7 +148,9 @@ int main() {
         { Teleplot::Stack level(shared, "solo", "b"); }
         CHECK("oneThread(): another thread is counted and dropped", shared.stats().wrongThread == 1);
         int before = packets;
+        CHECK("isActive() while enabled", shared.isActive());
         shared.disable();
+        CHECK("isActive() false after disable()", !shared.isActive());
         shared.update("v", 1);
         shared.flush();
         CHECK("disable(): nothing is sent", packets == before);
