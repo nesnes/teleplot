@@ -108,7 +108,7 @@ One rule (since 2026-11-16): the window of a group that is not live stays where 
 | `R`, record switch | Reception on ↔ off |
 | Click on a chart (not a drag), on a timeline | Its group → Held at that moment |
 | Drag on a chart or a timeline | Its group is held and its window is the selection (`span` = its duration). Resuming plays it with that span. |
-| Double click on a chart or timeline | The whole time again (and on a chart, the automatic vertical scale), without going live: held stays held where it was (`unzoom`). On an axis: that axis only. Esc goes live. |
+| Double click on a chart or timeline | The whole time again (and on a chart, the automatic vertical scale), without going live: held stays held where it was (`unzoom`): the whole data up to the newest sample when it was held, or up to the end of a period shown since (a zoom, a moment, a file's period), never data that only came in meanwhile; when what it froze is no longer stored (a file taken back, the data window), up to the newest sample. On an axis: that axis only. Esc goes live. |
 | Click a log line, graph chip, timeline band | Its group → Held at that sample, and it becomes the chosen group |
 | Touch a command in a group that is not live | Nothing sent, "Go live" for that group |
 

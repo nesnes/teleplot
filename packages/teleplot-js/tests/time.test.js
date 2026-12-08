@@ -147,6 +147,50 @@ test('a held moment older than the data window moves with the oldest sample', ()
     assert.deepEqual([group.at, group.movedWithWindow, T.view.timeOf(name).movedWithWindow], [10, true, true]);
 });
 
+test('unzoom while held: the whole data up to where it was held, or up to a period shown later, never data that only came in meanwhile', () => {
+    const { T, telem, group, name } = setup();
+    T.view.hold(name, 50);
+    telem.addData(NUMBER, [110, 120], [[1, 2]]); // (came in while held)
+    T.view.unzoom(name);
+    assert.deepEqual([group.timestampFrom, group.timestampTo], [0, 100], 'held: what came in meanwhile stays out');
+    T.view.zoomTo(name, 20, 30);
+    T.view.unzoom(name);
+    assert.deepEqual([group.timestampFrom, group.timestampTo], [0, 100], 'a zoom inside it changes nothing');
+    T.view.showPeriod(name, 105, 115);
+    T.view.unzoom(name);
+    assert.deepEqual([group.at, group.timestampFrom, group.timestampTo], [105, 0, 115], 'a period shown later is held too');
+});
+
+test('unzoom while held, after the data it froze was removed and newer data came (a file taken back, another one opened)', () => {
+    const csv = (from) => 'time,name,value\n' + Array.from({ length: 11 }, (_, i) => `${from + i},a,${i}`).join('\n') + '\n';
+    for (const show of ['showPeriod', 'zoomTo', 'none']) {
+        const T = loadTeleplot();
+        const chart = new T.view.ViewChart('chart-files', ['a']);
+        chart.chart = new T.uPlot({}, [], null);
+        T.view.addView(chart);
+        const group = T.view.groups[chart.group];
+        const first = T.files.importData(csv(100), { format: 'csv', timeUnit: 's' });
+        T.view.showPeriod(chart.group, 100, 110);
+        T.view.unzoom(chart.group);
+        assert.deepEqual([group.timestampFrom, group.timestampTo], [100 - 0.06 * 10 / 0.94, 110], show + ': first file');
+        T.files.removeImported(first);
+        T.files.importData(csv(200), { format: 'csv', timeUnit: 's' });
+        if (show === 'none') T.view.seek(chart.group, 200);
+        else T.view[show](chart.group, 200, 210);
+        T.view.unzoom(chart.group);
+        assert.deepEqual([group.at, group.timestampFrom, group.timestampTo], [200, 200 - 0.06 * 10 / 0.94, 210], show + ': the second file, not 199 to 201');
+    }
+});
+
+test('unzoom while held, after the newest data was removed: the window ends at the newest sample left', () => {
+    const { T, telem, group, name } = setup();
+    T.view.hold(name, 50);
+    telem.data[NUMBER].timestamps.splice(61);
+    telem.data[NUMBER].data[0].splice(61);
+    T.view.unzoom(name);
+    assert.deepEqual([group.timestampFrom, group.timestampTo], [0, 60]);
+});
+
 test('every group of a dashboard live again; the pointer leaving a view gives the moment of its group back', () => {
     const T = loadTeleplot();
     const SEP = T.view.TIME_GROUP_SEPARATOR;

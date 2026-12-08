@@ -463,9 +463,12 @@ function _views_follow(g, extent) {
 
 // The window of a group that is not live, for its moment: a span placed with the moment at PLACE (within the data), or the whole
 // data up to the newest sample when it was held (or up to the moment, when a replay goes further). Room is left before a moment that
-// is the oldest sample.
+// is the oldest sample. A frozen end that is no longer within the data (what it froze was removed or left the data window) is the
+// newest sample.
 function _views_place(g, extent) {
-    let at = g.at, oldest = extent ? extent.from : at, newest = Math.max(g.frozenTo !== undefined ? g.frozenTo : at, at);
+    let frozen = g.frozenTo;
+    if(extent && !(frozen >= extent.from && frozen <= extent.to)) frozen = extent.to;
+    let at = g.at, oldest = extent ? extent.from : at, newest = Math.max(frozen !== undefined ? frozen : at, at);
     let from, to;
     if(g.span > 0) {
         from = at - TELEPLOT.view.PLACE * g.span;
@@ -479,6 +482,12 @@ function _views_place(g, extent) {
     g.timestampFrom = from;
     g.timestampTo = to;
     g.cursorActive = true;
+}
+
+// A period shown on purpose (zoomTo, showPeriod, showMoment) is part of what the group holds: the frozen end goes up to it (never back),
+// so that the whole data (unzoom) still holds it. Data that only came in meanwhile stays out.
+function _views_freezeThrough(g, extent, to) {
+    if(extent) g.frozenTo = Math.max(g.frozenTo !== undefined ? g.frozenTo : -Infinity, Math.min(to, extent.to));
 }
 
 // The moment a group shows, and the window of its charts: {mode, at, from, to, speed, span} (live: "at" is its newest sample, and
@@ -567,6 +576,7 @@ function _views_show(name, start, end, moment) {
     let room = (to - from) * 0.02;
     g.moment = undefined;
     if(!TELEPLOT.view.hold(name, start)) return false;
+    _views_freezeThrough(g, extent, end);
     g.moment = moment;
     g.span = to - from + 2 * room;
     g.timestampFrom = from - room;
@@ -712,6 +722,7 @@ TELEPLOT.view.zoomTo = function(name, from, to){
     let at = g.mode !== "live" ? g.at : (g.cursorTimestamp >= 0 ? g.cursorTimestamp : to);
     at = Math.min(Math.max(at, from), to);
     if(!TELEPLOT.view.hold(name, at)) return false;
+    _views_freezeThrough(g, TELEPLOT.view.groupExtent(name), to);
     g.span = to - from;
     g.timestampFrom = from;
     g.timestampTo = to;
