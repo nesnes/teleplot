@@ -369,6 +369,16 @@ test('removeImported takes back what a file brought: its period in each telemetr
     assert.equal(T.files.removeImported(result), 0, 'once');
 });
 
+test('removeImported then another file: a name that comes back gets its own telemetry, not the one of a new name', () => {
+    const T = loadTeleplot();
+    const csv = (rows) => 'time,name,value\n' + rows.map((r) => r.join(',')).join('\n') + '\n';
+    T.files.removeImported(T.files.importData(csv([[1, 'b', 1], [2, 'b', 2]]), { format: 'csv', timeUnit: 's' }));
+    T.files.importData(csv([[1, 'a', 10], [1.001, 'b', 20], [2, 'a', 11], [2.001, 'b', 21]]), { format: 'csv', timeUnit: 's' });
+    assert.notEqual(T.datastore.getTelemetry('a'), T.datastore.getTelemetry('b'));
+    assert.deepEqual(T.datastore.getTelemetry('a').data[20].data[0], [10, 11]);
+    assert.deepEqual(T.datastore.getTelemetry('b').data[20].data[0], [20, 21]);
+});
+
 test('estimate tells what an export would hold before writing it', () => {
     const T = filled();
     for (const [format, run] of [['binary', (o) => T.files.exportBinary(o)], ['text', (o) => T.files.exportText(o)], ['csv', (o) => T.files.exportCSV(o)]]) {

@@ -795,7 +795,8 @@ TELEPLOT.datastore.addTelemetry = function(idOrName) {
         name = idOrName;
         if (name in TELEPLOT.datastore.telemetriesNameMap) id = TELEPLOT.datastore.telemetriesNameMap[name]; // A name that was forgotten (forgetTelemetries) gets its id back
         else {
-            while(TELEPLOT.datastore.hasTelemetry(id)) {
+            let held = new Set(Object.values(TELEPLOT.datastore.telemetriesNameMap)); // Ids that forgotten names still hold (removeImported, forgetTelemetries)
+            while(TELEPLOT.datastore.hasTelemetry(id) || held.has(id)) {
                 id = -1 * Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
             }
             TELEPLOT.datastore.telemetriesNameMap[idOrName] = id;

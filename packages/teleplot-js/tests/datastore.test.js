@@ -457,6 +457,18 @@ test('clearing: all the data, all but some telemetries, or forgetting the teleme
 });
 
 
+test('a new name never takes the id a forgotten name still holds (two names shared one telemetry)', () => {
+    const T = loadTeleplot();
+    T.parseDataText('b:1000:1');
+    T.datastore.forgetTelemetries();
+    T.parseDataText('a:1000:10\nb:1001:20\na:2000:11');
+    const map = T.datastore.telemetriesNameMap;
+    assert.notEqual(map.a, map.b);
+    assert.notEqual(T.datastore.getTelemetry('a'), T.datastore.getTelemetry('b'));
+    assert.deepEqual(T.datastore.getTelemetry('a').data[20].data[0], [10, 11]);
+    assert.deepEqual(T.datastore.getTelemetry('b').data[20].data[0], [20]);
+});
+
 test('point clouds: their memory is counted, and thinning keeps whole clouds (the last of each group)', () => {
     const T = loadTeleplot();
     T.state.dataTimeout = 0;
